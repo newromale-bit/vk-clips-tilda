@@ -6,7 +6,7 @@ import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qs, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 GROUPS = {"windows": 54267287, "zaga": 211032276}
@@ -28,8 +28,13 @@ def request_payload(group):
     ):
         raise ValueError("Expected the HTTPS RapidAPI endpoint for Get Community Clips")
 
-    query = {**parse_qs(endpoint.query), "group_id": [str(group)]}
-    url = urlunsplit(endpoint._replace(query=urlencode(query, doseq=True)))
+    known_ids = {str(value) for value in GROUPS.values()}
+    segments = endpoint.path.split("/")
+    matches = [i for i, segment in enumerate(segments) if segment == "{group_id}" or segment in known_ids]
+    if len(matches) != 1:
+        raise ValueError("Expected a known group ID or {group_id} in the endpoint path")
+    segments[matches[0]] = str(group)
+    url = urlunsplit(endpoint._replace(path="/".join(segments)))
     request = Request(url, headers={
         "X-RapidAPI-Host": endpoint.netloc,
         "X-RapidAPI-Key": os.environ["RAPIDAPI_KEY"],
