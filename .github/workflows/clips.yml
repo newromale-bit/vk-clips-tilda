@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check configuration without calling RapidAPI
         env:
-          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY || secrets.RAPIDAPI__KEY }}
         run: |
           if [ -z "$RAPIDAPI_KEY" ]; then
             echo 'RAPIDAPI_KEY is missing.'
@@ -44,7 +44,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Update one community
         env:
-          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY || secrets.RAPIDAPI__KEY }}
           SITE: ${{ github.event.schedule == '23 1 2,12,22 * *' && 'windows' || 'zaga' }}
         run: |
           if [ -z "$RAPIDAPI_KEY" ]; then
