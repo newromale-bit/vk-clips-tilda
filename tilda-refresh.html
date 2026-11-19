@@ -1,0 +1,50 @@
+<!-- Add after the clips section. Fill data-url and select the matching section ID. -->
+<script data-url="" data-section="zg-vk" data-group="211032276" data-name="ZagaGame">
+(async function (script) {
+  const {url, section, group, name} = script.dataset
+  const grid = document.getElementById(section)?.querySelector('.clip-cards')
+  if (!url || !grid || !/^\d+$/.test(group)) return
+
+  try {
+    const response = await fetch(url, {credentials: 'omit'})
+    if (!response.ok) return
+    const feed = await response.json()
+    if (feed.group !== Number(group) || !Array.isArray(feed.clips) ||
+        !feed.clips.length || feed.clips.length > 3) return
+
+    const ids = new Set()
+    const fragment = document.createDocumentFragment()
+    for (const clip of feed.clips) {
+      if (!Number.isSafeInteger(clip.id) || clip.id <= 0 || ids.has(clip.id) ||
+          typeof clip.hash !== 'string' || !/^[A-Za-z0-9_-]{8,128}$/.test(clip.hash)) return
+      ids.add(clip.id)
+
+      const card = document.createElement('article')
+      const iframe = document.createElement('iframe')
+      const player = new URL('https://vk.com/video_ext.php')
+      player.search = new URLSearchParams({oid: '-' + group, id: clip.id, hash: clip.hash})
+      iframe.src = player.href
+      iframe.title = name + ' — клип ' + ids.size
+      iframe.loading = 'lazy'
+      iframe.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture'
+      iframe.allowFullscreen = true
+
+      const link = document.createElement('a')
+      link.href = 'https://vk.ru/clip-' + group + '_' + clip.id
+      link.target = '_blank'
+      link.rel = 'noopener'
+      link.textContent = 'Смотреть в ВК ↗'
+      card.append(iframe, link)
+      fragment.append(card)
+    }
+
+    const current = [...grid.querySelectorAll('iframe')].map(frame => frame.src)
+    const next = [...fragment.querySelectorAll('iframe')].map(frame => frame.src)
+    if (current.length === next.length && current.every((src, i) => src === next[i])) return
+    grid.replaceChildren(fragment)
+  } catch {
+    // Keep the last clips embedded in the original HTML.
+  }
+})(document.currentScript)
+</script>
+<!-- Windows: data-section="burokna-clips" data-group="54267287" data-name="Окна Бурятии" -->

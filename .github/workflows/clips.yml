@@ -1,0 +1,37 @@
+name: Update VK clips
+on:
+  schedule:
+    - cron: '23 1 2,12,22 * *'
+    - cron: '23 1 7,17 * *'
+permissions:
+  contents: write
+concurrency:
+  group: vk-clips
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.run_attempt == 1 && vars.RAPIDAPI_CLIPS_URL != '' && vars.CLIPS_START_DATE != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update one community
+        env:
+          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+          RAPIDAPI_CLIPS_URL: ${{ vars.RAPIDAPI_CLIPS_URL }}
+          CLIPS_START_DATE: ${{ vars.CLIPS_START_DATE }}
+          SITE: ${{ github.event.schedule == '23 1 2,12,22 * *' && 'windows' || 'zaga' }}
+        run: |
+          if [ -z "$RAPIDAPI_KEY" ]; then
+            echo 'RAPIDAPI_KEY is missing. Existing feed kept.'
+            exit 1
+          fi
+          python3 update.py "$SITE"
+      - name: Commit updated feed
+        run: |
+          git add feeds/*.json
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Update VK clips"
+          git push
