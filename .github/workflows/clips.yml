@@ -1,16 +1,43 @@
 name: Update VK clips
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/clips.yml'
+      - 'update.py'
   schedule:
     - cron: '23 1 2,12,22 * *'
     - cron: '23 1 7,17 * *'
 permissions:
-  contents: write
+  contents: read
+
 concurrency:
   group: vk-clips
   cancel-in-progress: false
+env:
+  RAPIDAPI_CLIPS_URL: https://vk-scraper-v2.p.rapidapi.com/api/community/54267287/clips
+  CLIPS_START_DATE: '2026-12-07'
 jobs:
+  validate:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check configuration without calling RapidAPI
+        env:
+          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+        run: |
+          if [ -z "$RAPIDAPI_KEY" ]; then
+            echo 'RAPIDAPI_KEY is missing.'
+            exit 1
+          fi
+          python3 -m py_compile update.py
+          echo 'Configuration check passed. No API request was made.'
   update:
-    if: github.run_attempt == 1 && vars.RAPIDAPI_CLIPS_URL != '' && vars.CLIPS_START_DATE != ''
+    if: github.event_name == 'schedule' && github.run_attempt == 1
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
@@ -18,8 +45,6 @@ jobs:
       - name: Update one community
         env:
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
-          RAPIDAPI_CLIPS_URL: ${{ vars.RAPIDAPI_CLIPS_URL }}
-          CLIPS_START_DATE: ${{ vars.CLIPS_START_DATE }}
           SITE: ${{ github.event.schedule == '23 1 2,12,22 * *' && 'windows' || 'zaga' }}
         run: |
           if [ -z "$RAPIDAPI_KEY" ]; then
