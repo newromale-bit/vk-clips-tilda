@@ -6,16 +6,20 @@ on:
       - 'update_photos.py'
       - 'tests/test_update_photos.py'
       - '.github/workflows/photos.yml'
+      - 'requests/windows-works-bootstrap-2026-12.json'
   pull_request:
     paths:
       - 'update_photos.py'
       - 'tests/test_update_photos.py'
       - '.github/workflows/photos.yml'
+      - 'requests/windows-works-bootstrap-2026-12.json'
   schedule:
     - cron: '23 1 7 * *'
 
 # Basic: one album request plus four Windows clips requests each month.
-# No live manual trigger or automatic retries can spend an extra request.
+# The explicit December bootstrap spends December's slot before the 7th.
+# A pushed monthly receipt prevents retries and skips the December 7 schedule.
+# No live manual trigger is provided.
 permissions:
   contents: read
 
@@ -39,23 +43,81 @@ jobs:
 
   update:
     needs: validate
-    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    if: (github.event_name == 'schedule' || github.event_name == 'push') && github.ref == 'refs/heads/main' && github.run_attempt == 1
     permissions:
       contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-      - name: Update only the selected works album
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Reserve this month's single photo request
+        id: reserve
         env:
-          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY || secrets.RAPIDAPI__KEY }}
-        run: python3 update_photos.py --request-budget 1 --mirror-dir photos/windows-works
-      - name: Commit the photo feed and its images together
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
         run: |
-          if [ ! -f feeds/windows-works.json ]; then exit 0; fi
-          git add feeds/windows-works.json photos/windows-works/
-          if git diff --cached --quiet; then exit 0; fi
+          if [ "$GITHUB_EVENT_NAME" = 'push' ]; then
+            if ! [[ "$PUSH_BEFORE" =~ ^[0-9a-f]{40}$ && "$PUSH_AFTER" =~ ^[0-9a-f]{40}$ ]]; then exit 1; fi
+            if git diff --quiet "$PUSH_BEFORE" "$PUSH_AFTER" -- requests/windows-works-bootstrap-2026-12.json; then
+              echo 'reserved=false' >> "$GITHUB_OUTPUT"
+              exit 0
+            else
+              diff_status=$?
+              if [ "$diff_status" -ne 1 ]; then exit "$diff_status"; fi
+            fi
+          fi
+          python3 update_photos.py --reserve-attempt "$GITHUB_EVENT_NAME"
+      - name: Push the reservation before any API request
+        id: persist
+        if: steps.reserve.outputs.reserved == 'true'
+        env:
+          RECEIPT_PATH: ${{ steps.reserve.outputs.receipt_path }}
+          PERIOD: ${{ steps.reserve.outputs.period }}
+        run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m "Update selected Windows works photo album"
-          git push
+          git add -- "$RECEIPT_PATH"
+          if git diff --cached --quiet; then exit 1; fi
+          git commit -m "Reserve Windows works photo request for $PERIOD"
+          git pull --rebase origin main
+          git push origin HEAD:main
+          echo "receipt_commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Fetch once and mirror the selected album
+        id: fetch
+        if: steps.persist.outputs.receipt_commit != ''
+        env:
+          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY || secrets.RAPIDAPI__KEY }}
+          RECEIPT_PATH: ${{ steps.reserve.outputs.receipt_path }}
+          RECEIPT_COMMIT: ${{ steps.persist.outputs.receipt_commit }}
+        run: |
+          python3 update_photos.py --request-budget 1 \
+            --receipt "$RECEIPT_PATH" --receipt-commit "$RECEIPT_COMMIT" \
+            --response-archive artifacts/windows-works-response.json \
+            --mirror-dir photos/windows-works
+      - name: Retain the sanitized response for repair without another API call
+        if: always() && steps.persist.outputs.receipt_commit != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-works-response-${{ github.run_id }}
+          path: artifacts/windows-works-response.json
+          retention-days: 3
+          if-no-files-found: ignore
+      - name: Commit final receipt and any successful gallery together
+        if: always() && steps.persist.outputs.receipt_commit != ''
+        env:
+          RECEIPT_PATH: ${{ steps.reserve.outputs.receipt_path }}
+          FETCH_OUTCOME: ${{ steps.fetch.outcome }}
+        run: |
+          git add -- "$RECEIPT_PATH"
+          if [ "$FETCH_OUTCOME" = 'success' ]; then
+            test -f feeds/windows-works.json
+            test -d photos/windows-works
+            git add -- feeds/windows-works.json photos/windows-works/
+          fi
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m 'Record Windows works photo attempt and gallery'
+          git pull --rebase origin main
+          git push origin HEAD:main
