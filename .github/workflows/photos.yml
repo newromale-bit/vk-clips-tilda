@@ -1,0 +1,61 @@
+name: Update Windows works album
+
+on:
+  push:
+    paths:
+      - 'update_photos.py'
+      - 'tests/test_update_photos.py'
+      - '.github/workflows/photos.yml'
+  pull_request:
+    paths:
+      - 'update_photos.py'
+      - 'tests/test_update_photos.py'
+      - '.github/workflows/photos.yml'
+  schedule:
+    - cron: '23 1 7 * *'
+
+# Basic: one album request plus four Windows clips requests each month.
+# No live manual trigger or automatic retries can spend an extra request.
+permissions:
+  contents: read
+
+concurrency:
+  group: vk-photos-windows-works
+  cancel-in-progress: false
+
+env:
+  PHOTOS_START_DATE: '2026-12-07'
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate with offline fixtures only
+        run: |
+          python3 -m py_compile update_photos.py
+          python3 -m unittest discover -s tests -p 'test_update_photos.py' -v
+
+  update:
+    needs: validate
+    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update only the selected works album
+        env:
+          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY || secrets.RAPIDAPI__KEY }}
+        run: python3 update_photos.py --request-budget 1 --mirror-dir photos/windows-works
+      - name: Commit the photo feed and its images together
+        run: |
+          if [ ! -f feeds/windows-works.json ]; then exit 0; fi
+          git add feeds/windows-works.json photos/windows-works/
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Update selected Windows works photo album"
+          git push

@@ -1,0 +1,466 @@
+<!--
+  «Окна Бурятии» / «Наши работы» — original local gallery, then VK album -54267287_311340645.
+  Replace the existing HTML in rec6026744501, keeping this section ID and its position.
+  Install the complete block as-is: the original 13 site photos remain until the first valid album feed.
+  The empty #ob-works-seed is deliberately not album data. Never copy the local fallback into it.
+  A valid feed, including an empty album, replaces the local gallery. Errors preserve the last valid view.
+  The public JSON contains no API credentials. API access and refresh scheduling stay server-side.
+-->
+<style>
+  #rec592897129,#rec592897008,#rec588917529,#rec588917530,#rec588917464,#rec588917465,
+  #rec589445808,#rec589445809,#rec589444524,#rec589444525,#rec248570190,#rec248569267,
+  #rec248547939,#rec89713529,#rec90379425,#rec90688002,#rec248553157,#rec248553158,
+  #rec248553164,#rec248553165,#rec248553166{display:none!important}
+  #ob-work-teaser{background:#f2f2f2;color:#202124;padding:52px 16px 58px;font-family:Roboto,Arial,sans-serif;scroll-margin-top:96px}
+  #ob-work-teaser *,#ob-works-dialog *{box-sizing:border-box}
+  #ob-work-teaser [hidden],#ob-works-dialog [hidden]{display:none!important}
+  #ob-work-teaser .ob-works-inner{max-width:1160px;margin:0 auto}
+  #ob-work-teaser h2{margin:0 0 25px;font-size:clamp(29px,4.2vw,42px);line-height:1.13;font-weight:750;letter-spacing:-.025em}
+  #ob-work-teaser .ob-works-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+  #ob-work-teaser .ob-works-card{position:relative;display:block;min-width:0;aspect-ratio:4/3;overflow:hidden;border:1px solid #e1e4e2;border-radius:15px;background:#e4e8e5;color:#202124!important;text-decoration:none!important}
+  #ob-work-teaser .ob-works-card img{position:relative;z-index:1;display:block;width:100%;height:100%;object-fit:cover;transition:transform .22s ease;background:#e4e8e5}
+  #ob-work-teaser .ob-works-card:hover img{transform:scale(1.035)}
+  #ob-work-teaser .ob-works-card-fallback{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:8px;padding:14px;text-align:center;font-size:14px;font-weight:600;background:#e4e8e5}
+  #ob-work-teaser .ob-works-card-fallback::before{content:'↗';font-size:21px}
+  #ob-work-teaser .ob-works-actions{display:flex;flex-wrap:wrap;align-items:center;gap:18px 24px;margin-top:24px}
+  #ob-work-teaser .ob-works-more{appearance:none;display:inline-flex;justify-content:center;align-items:center;min-height:48px;padding:13px 22px;border:0;border-radius:10px;background:#ed1b2f;color:#fff;font:700 15px/1.35 Roboto,Arial,sans-serif;cursor:pointer}
+  #ob-work-teaser .ob-works-more:hover{background:#cf1427}
+  #ob-work-teaser .ob-works-album{display:inline-flex;align-items:center;min-height:44px;color:#b7191e!important;text-decoration:none!important;font-size:15px;font-weight:600;line-height:1.45}
+  #ob-work-teaser .ob-works-album:hover{text-decoration:underline!important}
+  #ob-work-teaser a:focus-visible,#ob-work-teaser button:focus-visible,#ob-works-dialog a:focus-visible,#ob-works-dialog button:focus-visible{outline:3px solid #ed1b2f;outline-offset:4px}
+  #ob-work-teaser .ob-works-empty{margin:0;color:#575d61;font-size:16px;line-height:1.55}
+  #ob-works-dialog{width:min(1120px,calc(100vw - 32px));max-width:none;max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);margin:auto;padding:0;overflow:auto;overscroll-behavior:contain;border:0;border-radius:18px;background:#fff;color:#202124;box-shadow:0 18px 70px #0005;font-family:Roboto,Arial,sans-serif}
+  #ob-works-dialog::backdrop{background:rgba(15,18,22,.86)}
+  #ob-works-dialog .ob-works-viewer-head{display:flex;align-items:center;justify-content:space-between;gap:20px;min-height:64px;padding:10px 15px 10px 22px}
+  #ob-works-dialog .ob-works-counter{margin:0;font-size:15px;font-weight:600;line-height:1.4}
+  #ob-works-dialog button{appearance:none;display:flex;align-items:center;justify-content:center;flex:none;width:44px;height:44px;padding:0;border:1px solid #e1e4e2;border-radius:50%;background:#fff;color:#202124;cursor:pointer;font:400 29px/1 Arial,sans-serif}
+  #ob-works-dialog button:hover{background:#f2f2f2}
+  #ob-works-dialog .ob-works-viewer-stage{position:relative;display:flex;align-items:center;justify-content:center;min-height:240px;height:min(68vh,750px);height:min(68dvh,750px);background:#eff1ef;touch-action:pan-y pinch-zoom}
+  #ob-works-dialog .ob-works-large{display:block;width:100%;height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none}
+  #ob-works-dialog .ob-works-photo-status{padding:24px 70px;margin:0;color:#575d61;text-align:center;font-size:16px;line-height:1.5}
+  #ob-works-dialog .ob-works-prev,#ob-works-dialog .ob-works-next{position:absolute;z-index:2;top:50%;transform:translateY(-50%);box-shadow:0 2px 12px #0002}
+  #ob-works-dialog .ob-works-prev{left:12px}
+  #ob-works-dialog .ob-works-next{right:12px}
+  #ob-works-dialog .ob-works-viewer-foot{display:flex;align-items:flex-start;justify-content:space-between;gap:12px 24px;padding:17px 22px 21px}
+  #ob-works-dialog .ob-works-caption{margin:0;max-width:780px;font-size:14px;line-height:1.55;overflow-wrap:anywhere;white-space:pre-line}
+  #ob-works-dialog .ob-works-photo-link{flex:none;color:#b7191e!important;font-size:14px;font-weight:600;line-height:1.55;text-decoration:none!important}
+  #ob-works-dialog .ob-works-photo-link:hover{text-decoration:underline!important}
+  @media(max-width:680px){
+    #ob-work-teaser .ob-works-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+    #ob-work-teaser .ob-works-actions{gap:12px 20px}
+    #ob-works-dialog{width:calc(100vw - 16px);max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);border-radius:14px}
+    #ob-works-dialog .ob-works-viewer-head{padding-left:16px}
+    #ob-works-dialog .ob-works-viewer-stage{min-height:200px;height:58vh;height:58dvh}
+    #ob-works-dialog .ob-works-viewer-foot{flex-direction:column;padding:15px 16px 19px}
+    #ob-works-dialog .ob-works-prev{left:8px}
+    #ob-works-dialog .ob-works-next{right:8px}
+  }
+  @media(prefers-reduced-motion:reduce){#ob-work-teaser .ob-works-card img{transition:none}}
+</style>
+
+<section id="ob-work-teaser" aria-labelledby="ob-works-title">
+  <div class="ob-works-inner">
+    <h2 id="ob-works-title">Наши работы</h2>
+    <p id="ob-works-empty" class="ob-works-empty" hidden>Посмотрите фотографии наших работ в альбоме ВКонтакте.</p>
+    <!-- Existing site photos, retained locally until a validated VK album feed replaces them.
+         These cards are not asserted to belong to the selected VK album and are never cached as its feed. -->
+    <div id="ob-works-grid" class="ob-works-grid" data-gallery-source="local">
+      <a class="ob-works-card" data-local-photo="0" href="https://static.tildacdn.com/tild3064-3462-4436-a134-663434333137/window-13.jpg" target="_blank" rel="noopener noreferrer"><span class="ob-works-card-fallback" aria-hidden="true">Открыть фото</span><img src="https://static.tildacdn.com/tild3064-3462-4436-a134-663434333137/window-13.jpg" alt="Окно в квартире" loading="lazy" decoding="async"></a>
+      <a class="ob-works-card" data-local-photo="1" href="https://static.tildacdn.com/tild3564-3939-4338-b132-353831636466/__.jpg" target="_blank" rel="noopener noreferrer"><span class="ob-works-card-fallback" aria-hidden="true">Открыть фото</span><img src="https://static.tildacdn.com/tild3564-3939-4338-b132-353831636466/__.jpg" alt="Лоджия с деревянной отделкой" loading="lazy" decoding="async"></a>
+      <a class="ob-works-card" data-local-photo="2" href="https://static.tildacdn.com/tild3931-3034-4637-b063-313430303839/balkono-spb.jpg" target="_blank" rel="noopener noreferrer"><span class="ob-works-card-fallback" aria-hidden="true">Открыть фото</span><img src="https://static.tildacdn.com/tild3931-3034-4637-b063-313430303839/balkono-spb.jpg" alt="Остекление балкона" loading="lazy" decoding="async"></a>
+      <a class="ob-works-card" data-local-photo="3" href="https://static.tildacdn.com/tild3134-6532-4333-a361-613839653566/9bXERqIZo44.jpg" target="_blank" rel="noopener noreferrer"><span class="ob-works-card-fallback" aria-hidden="true">Открыть фото</span><img src="https://static.tildacdn.com/tild3134-6532-4333-a361-613839653566/9bXERqIZo44.jpg" alt="Входная группа" loading="lazy" decoding="async"></a>
+      <a class="ob-works-card" data-local-photo="4" href="https://static.tildacdn.com/tild3937-3432-4166-b035-373137653663/cottage-2.jpg" target="_blank" rel="noopener noreferrer" hidden><span class="ob-works-card-fallback" aria-hidden="true">Открыть фото</span><img src="https://static.tildacdn.com/tild3937-3432-4166-b035-373137653663/cottage-2.jpg" alt="Остекление эркера" loading="lazy" decoding="async"></a>
+      <a class="ob-works-card" data-local-photo="5" href="https://static.tildacdn.com/tild6431-3035-4237-a362-323333333030/UQ981vjCf1M.jpg" target="_blank" rel="noopener noreferrer" hidden><span class="ob-works-card-fallback" aria-hidden="true">Открыть фото</span><img src="https://static.tildacdn.com/tild6431-3035-4237-a362-323333333030/UQ981vjCf1M.jpg" alt="Стеклянная дверь в оранжевой раме" loading="lazy" decoding="async"></a>
+      <a class="ob-works-card" data-local-photo="6" href="https://static.tildacdn.com/tild3165-6136-4463-b630-653139376266/_.jpg" target="_blank" rel="noopener noreferrer" hidden><span class="ob-works-card-fallback" aria-hidden="true">Открыть фото</span><img src="https://static.tildacdn.com/tild3165-6136-4463-b630-653139376266/_.jpg" alt="Горизонтальные жалюзи" loading="lazy" decoding="async"></a>
+      <a class="ob-works-card" data-local-photo="7" href="https://static.tildacdn.com/tild3239-3961-4435-a464-373233616332/cottage-9.jpg" target="_blank" rel="noopener noreferrer" hidden><span class="ob-works-card-fallback" aria-hidden="true">Открыть фото</span><img src="https://static.tildacdn.com/tild3239-3961-4435-a464-373233616332/cottage-9.jpg" alt="Окна двухэтажного дома" loading="lazy" decoding="async"></a>
+      <a class="ob-works-card" data-local-photo="8" href="https://static.tildacdn.com/tild3432-3565-4564-b336-616261383836/lRr0hLr6kY0.jpg" target="_blank" rel="noopener noreferrer" hidden><span class="ob-works-card-fallback" aria-hidden="true">Открыть фото</span><img src="https://static.tildacdn.com/tild3432-3565-4564-b336-616261383836/lRr0hLr6kY0.jpg" alt="Белая дверь с матовым стеклом" loading="lazy" decoding="async"></a>
+      <a class="ob-works-card" data-local-photo="9" href="https://static.tildacdn.com/tild3132-6335-4838-b134-353935363433/window-20.jpg" target="_blank" rel="noopener noreferrer" hidden><span class="ob-works-card-fallback" aria-hidden="true">Открыть фото</span><img src="https://static.tildacdn.com/tild3132-6335-4838-b134-353935363433/window-20.jpg" alt="Окно с верхней форточкой" loading="lazy" decoding="async"></a>
+      <a class="ob-works-card" data-local-photo="10" href="https://static.tildacdn.com/tild3162-6237-4662-b330-373536303834/vnutrennyaya-otdelka.jpg" target="_blank" rel="noopener noreferrer" hidden><span class="ob-works-card-fallback" aria-hidden="true">Открыть фото</span><img src="https://static.tildacdn.com/tild3162-6237-4662-b330-373536303834/vnutrennyaya-otdelka.jpg" alt="Лоджия с подоконником-столешницей" loading="lazy" decoding="async"></a>
+      <a class="ob-works-card" data-local-photo="11" href="https://static.tildacdn.com/tild6430-3164-4931-a564-373135646336/osteklenie-lodziy-sp.jpg" target="_blank" rel="noopener noreferrer" hidden><span class="ob-works-card-fallback" aria-hidden="true">Открыть фото</span><img src="https://static.tildacdn.com/tild6430-3164-4931-a564-373135646336/osteklenie-lodziy-sp.jpg" alt="Панорамное остекление балкона" loading="lazy" decoding="async"></a>
+      <a class="ob-works-card" data-local-photo="12" href="https://static.tildacdn.com/tild3735-3333-4966-b535-343763666366/________.jpg" target="_blank" rel="noopener noreferrer" hidden><span class="ob-works-card-fallback" aria-hidden="true">Открыть фото</span><img src="https://static.tildacdn.com/tild3735-3333-4966-b535-343763666366/________.jpg" alt="Шкаф с раздвижными дверцами" loading="lazy" decoding="async"></a>
+    </div>
+    <div class="ob-works-actions">
+      <button id="ob-works-more" class="ob-works-more" type="button" aria-expanded="false" aria-controls="ob-works-grid" hidden>Показать все фото</button>
+      <a class="ob-works-album" href="https://vk.ru/album-54267287_311340645" target="_blank" rel="noopener noreferrer">Открыть альбом ВКонтакте ↗</a>
+    </div>
+  </div>
+</section>
+
+<dialog id="ob-works-dialog" aria-labelledby="ob-works-counter">
+  <div class="ob-works-viewer-head">
+    <p id="ob-works-counter" class="ob-works-counter" aria-live="polite" aria-atomic="true">Просмотр фотографий</p>
+    <button id="ob-works-close" type="button" aria-label="Закрыть просмотр" autofocus>×</button>
+  </div>
+  <div id="ob-works-stage" class="ob-works-viewer-stage">
+    <p id="ob-works-photo-status" class="ob-works-photo-status" role="status">Открываем фотографию…</p>
+    <img id="ob-works-large" class="ob-works-large" alt="" decoding="async" referrerpolicy="no-referrer" hidden>
+    <button id="ob-works-prev" class="ob-works-prev" type="button" aria-label="Предыдущее фото">‹</button>
+    <button id="ob-works-next" class="ob-works-next" type="button" aria-label="Следующее фото">›</button>
+  </div>
+  <div class="ob-works-viewer-foot">
+    <p id="ob-works-caption" class="ob-works-caption"></p>
+    <a id="ob-works-photo-link" class="ob-works-photo-link" href="https://vk.ru/album-54267287_311340645" target="_blank" rel="noopener noreferrer">Открыть во ВКонтакте ↗</a>
+  </div>
+</dialog>
+
+<script type="application/json" id="ob-works-seed">
+{"version":1,"owner_id":-54267287,"album_id":311340645,"album_url":"https://vk.ru/album-54267287_311340645","title":"Наши работы","updated_at":null,"photos":[]}
+</script>
+<script>
+(function () {
+  'use strict';
+  var currentScript = document.currentScript;
+  var currentRecord = currentScript && currentScript.closest('.r');
+  var section = currentRecord ? currentRecord.querySelector('#ob-work-teaser') : document.getElementById('ob-work-teaser');
+  if (section && document.getElementById('ob-work-teaser') !== section) {
+    currentRecord.remove();
+    return;
+  }
+  if (!section || section.dataset.obWorksReady === '1') return;
+  section.dataset.obWorksReady = '1';
+
+  var OWNER = -54267287;
+  var ALBUM = 311340645;
+  var ALBUM_URL = 'https://vk.ru/album-54267287_311340645';
+  var FEED_URL = 'https://raw.githubusercontent.com/newromale-bit/vk-clips-tilda/main/feeds/windows-works.json';
+  var LOCAL_PHOTO_PREFIX = '/newromale-bit/vk-clips-tilda/main/photos/windows-works/';
+  var CACHE_KEY = 'obWorks:54267287:311340645:v1';
+  var CACHE_TTL = 6 * 60 * 60 * 1000;
+  var MAX_PHOTOS = 500;
+  var MAX_JSON_LENGTH = 1500000;
+  var grid = document.getElementById('ob-works-grid');
+  var empty = document.getElementById('ob-works-empty');
+  var more = document.getElementById('ob-works-more');
+  var dialog = document.getElementById('ob-works-dialog');
+  var large = document.getElementById('ob-works-large');
+  var photoStatus = document.getElementById('ob-works-photo-status');
+  var counter = document.getElementById('ob-works-counter');
+  var caption = document.getElementById('ob-works-caption');
+  var photoLink = document.getElementById('ob-works-photo-link');
+  var previous = document.getElementById('ob-works-prev');
+  var next = document.getElementById('ob-works-next');
+  var close = document.getElementById('ob-works-close');
+  var state = {photos:[], source:'none', updated:0, signature:'', expanded:false, activeId:null, focusBefore:null, scroll:null};
+
+  function mediaURL(value) {
+    if (typeof value !== 'string' || value.length > 8192) return null;
+    try {
+      var u = new URL(value);
+      if (u.protocol !== 'https:' || u.username || u.password || u.port || u.hash) return null;
+      var cdn = /(^|\.)(userapi\.com|vk\.com|vk\.ru)$/.test(u.hostname);
+      var local = u.hostname === 'raw.githubusercontent.com' && u.pathname.indexOf(LOCAL_PHOTO_PREFIX) === 0 &&
+        /^[0-9]+(?:-[A-Za-z0-9_-]+)?\.(?:jpe?g|png|webp|avif)$/i.test(u.pathname.slice(LOCAL_PHOTO_PREFIX.length)) && !u.search;
+      return cdn || local ? u.href : null;
+    } catch (e) { return null; }
+  }
+
+  function photoURL(value, id) {
+    if (typeof value !== 'string') return null;
+    try {
+      var u = new URL(value);
+      return u.protocol === 'https:' && (u.hostname === 'vk.ru' || u.hostname === 'vk.com') &&
+        !u.username && !u.password && !u.port && !u.search && !u.hash &&
+        u.pathname === '/photo' + OWNER + '_' + id ? u.href : null;
+    } catch (e) { return null; }
+  }
+
+  function validate(data) {
+    if (!data || data.version !== 1 || data.owner_id !== OWNER || data.album_id !== ALBUM ||
+        data.album_url !== ALBUM_URL || data.title !== 'Наши работы' || typeof data.updated_at !== 'string' ||
+        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(data.updated_at) ||
+        !Number.isFinite(Date.parse(data.updated_at)) ||
+        !Array.isArray(data.photos) || data.photos.length > MAX_PHOTOS) return null;
+    var ids = new Set();
+    var photos = [];
+    for (var p of data.photos) {
+      var width = p && p.width === undefined ? 0 : p && p.width;
+      var height = p && p.height === undefined ? 0 : p && p.height;
+      if (!p || !Number.isSafeInteger(p.id) || p.id <= 0 || ids.has(p.id) ||
+          p.owner_id !== OWNER || p.album_id !== ALBUM || typeof p.text !== 'string' || p.text.length > 4000 ||
+          !Number.isSafeInteger(width) || width < 0 || width > 30000 ||
+          !Number.isSafeInteger(height) || height < 0 || height > 30000) return null;
+      var thumbnail = mediaURL(p.thumbnail_url);
+      var image = mediaURL(p.url);
+      var link = photoURL(p.vk_url, p.id);
+      if (!thumbnail || !image || !link) return null;
+      ids.add(p.id);
+      photos.push({id:p.id, owner_id:OWNER, album_id:ALBUM, thumbnail_url:thumbnail, url:image,
+        width:width, height:height, text:p.text, vk_url:link});
+    }
+    return {version:1, owner_id:OWNER, album_id:ALBUM, album_url:ALBUM_URL, title:'Наши работы',
+      updated_at:data.updated_at, photos:photos};
+  }
+
+  function parse(text) {
+    if (typeof text !== 'string' || text.length > MAX_JSON_LENGTH) return null;
+    try { return validate(JSON.parse(text)); } catch (e) { return null; }
+  }
+
+  function photoLabel(p, index) {
+    return p.text.trim().slice(0,240) || 'Фото ' + (index + 1);
+  }
+
+  function updateExpansion() {
+    Array.from(grid.children).forEach(function (card, index) { card.hidden = !state.expanded && index >= 4; });
+    more.hidden = state.photos.length <= 4;
+    more.setAttribute('aria-expanded', String(state.expanded));
+    more.textContent = state.expanded ? 'Свернуть фотографии' : 'Показать все фото';
+  }
+
+  function bindPhotoLink(card,id) {
+    if (typeof dialog.showModal === 'function') card.setAttribute('aria-haspopup','dialog');
+    card.addEventListener('click',function (event) {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||
+          typeof dialog.showModal !== 'function') return;
+      if (openViewer(id,card)) event.preventDefault();
+    });
+  }
+
+  // Trusted, already-published site cards are a separate local source, never a VK feed or cache entry.
+  function useLocalFallback() {
+    var photos = [];
+    Array.from(grid.querySelectorAll('a[data-local-photo]')).forEach(function (card,index) {
+      var image = card.querySelector('img');
+      if (!image) return;
+      try {
+        var full = new URL(card.getAttribute('href'));
+        var thumb = new URL(image.getAttribute('src'));
+        if ([full,thumb].some(function (u) {
+          return u.protocol !== 'https:' || u.hostname !== 'static.tildacdn.com' || u.username || u.password || u.port;
+        })) return;
+        var id = 'local-' + index;
+        var photo = {id:id, local:true, url:full.href, text:image.alt || ''};
+        card.dataset.photoId = id;
+        card.setAttribute('aria-label',photoLabel(photo,index) + '. Открыть крупно');
+        image.addEventListener('error',function () { image.hidden = true; });
+        if (image.complete && !image.naturalWidth) image.hidden = true;
+        bindPhotoLink(card,id);
+        photos.push(photo);
+      } catch (e) { /* An invalid local card is not promoted into the interactive gallery. */ }
+    });
+    if (!photos.length) return;
+    state.photos = photos;
+    state.source = 'local';
+    grid.hidden = false;
+    empty.hidden = true;
+    updateExpansion();
+  }
+
+  function render(feed) {
+    var updated = Date.parse(feed.updated_at);
+    if (updated < state.updated) return;
+    var signature = JSON.stringify(feed.photos);
+    state.updated = updated;
+    if (signature === state.signature) return;
+    state.signature = signature;
+    state.photos = feed.photos;
+    state.source = 'album';
+    grid.dataset.gallerySource = 'album';
+    var fragment = document.createDocumentFragment();
+    feed.photos.forEach(function (p, index) {
+      var card = document.createElement('a');
+      card.className = 'ob-works-card';
+      card.href = p.vk_url;
+      card.target = '_blank';
+      card.rel = 'noopener noreferrer';
+      card.dataset.photoId = String(p.id);
+      card.setAttribute('aria-label', photoLabel(p,index) + '. Открыть крупно');
+      var fallback = document.createElement('span');
+      fallback.className = 'ob-works-card-fallback';
+      fallback.textContent = 'Открыть фото';
+      fallback.setAttribute('aria-hidden','true');
+      var image = document.createElement('img');
+      image.alt = photoLabel(p,index);
+      if (p.width > 0) image.width = p.width;
+      if (p.height > 0) image.height = p.height;
+      image.loading = 'lazy';
+      image.decoding = 'async';
+      image.referrerPolicy = 'no-referrer';
+      image.addEventListener('error',function () { image.hidden = true; });
+      image.src = p.thumbnail_url;
+      card.append(fallback,image);
+      bindPhotoLink(card,p.id);
+      fragment.appendChild(card);
+    });
+    grid.replaceChildren(fragment);
+    grid.hidden = feed.photos.length === 0;
+    empty.hidden = feed.photos.length !== 0;
+    updateExpansion();
+    if (dialog.open) {
+      if (state.photos.some(function (p) { return p.id === state.activeId; })) updateViewer();
+      else closeViewer();
+    }
+  }
+
+  function lockPage() {
+    if (state.scroll) return;
+    var body = document.body;
+    var properties = ['position','top','left','width','overflow','paddingRight'];
+    var saved = {};
+    properties.forEach(function (key) { saved[key] = body.style[key]; });
+    state.scroll = {x:window.scrollX, y:window.scrollY, body:saved};
+    var gap = Math.max(0,window.innerWidth - document.documentElement.clientWidth);
+    var padding = parseFloat(window.getComputedStyle(body).paddingRight) || 0;
+    body.style.position = 'fixed';
+    body.style.top = -state.scroll.y + 'px';
+    body.style.left = -state.scroll.x + 'px';
+    body.style.width = '100%';
+    body.style.overflow = 'hidden';
+    if (gap) body.style.paddingRight = padding + gap + 'px';
+  }
+
+  function restorePage() {
+    var saved = state.scroll;
+    if (!saved) return;
+    state.scroll = null;
+    Object.keys(saved.body).forEach(function (key) { document.body.style[key] = saved.body[key]; });
+    var root = document.documentElement;
+    var behavior = root.style.scrollBehavior;
+    root.style.scrollBehavior = 'auto';
+    window.scrollTo(saved.x,saved.y);
+    root.style.scrollBehavior = behavior;
+  }
+
+  function updateViewer() {
+    var index = state.photos.findIndex(function (p) { return p.id === state.activeId; });
+    if (index < 0) return;
+    var p = state.photos[index];
+    counter.textContent = 'Фото ' + (index + 1) + ' из ' + state.photos.length;
+    caption.textContent = p.text.trim().slice(0,1000);
+    caption.hidden = !caption.textContent;
+    photoLink.href = p.local ? p.url : p.vk_url;
+    photoLink.textContent = p.local ? 'Открыть фотографию ↗' : 'Открыть во ВКонтакте ↗';
+    previous.hidden = next.hidden = state.photos.length < 2;
+    large.alt = photoLabel(p,index);
+    if (large.getAttribute('src') === p.url && large.complete && large.naturalWidth) return;
+    large.hidden = true;
+    photoStatus.textContent = 'Открываем фотографию…';
+    photoStatus.hidden = false;
+    large.src = p.url;
+  }
+
+  function openViewer(id,trigger) {
+    if (!state.photos.some(function (p) { return p.id === id; })) return false;
+    state.activeId = id;
+    state.focusBefore = trigger || document.activeElement;
+    updateViewer();
+    lockPage();
+    try { dialog.showModal(); } catch (e) { restorePage(); return false; }
+    close.focus({preventScroll:true});
+    return true;
+  }
+
+  function afterClose() {
+    restorePage();
+    var target = state.focusBefore;
+    if (!target || !target.isConnected) target = grid.querySelector('[data-photo-id="' + state.activeId + '"]');
+    if (target && !target.hidden && target.isConnected) target.focus({preventScroll:true});
+    else if (!more.hidden) more.focus({preventScroll:true});
+    state.focusBefore = null;
+    large.removeAttribute('src');
+    large.hidden = true;
+  }
+
+  function closeViewer() { if (dialog.open) dialog.close(); }
+
+  function move(delta) {
+    var index = state.photos.findIndex(function (p) { return p.id === state.activeId; });
+    if (index < 0 || state.photos.length < 2) return;
+    state.activeId = state.photos[(index + delta + state.photos.length) % state.photos.length].id;
+    updateViewer();
+  }
+
+  large.addEventListener('load',function () { large.hidden = false; photoStatus.hidden = true; });
+  large.addEventListener('error',function () {
+    large.hidden = true;
+    photoStatus.textContent = 'Фотография временно недоступна. Попробуйте открыть её по ссылке ниже.';
+    photoStatus.hidden = false;
+  });
+  more.addEventListener('click',function () {
+    var wasExpanded = state.expanded;
+    state.expanded = !state.expanded;
+    updateExpansion();
+    if (wasExpanded) more.scrollIntoView({block:'nearest',behavior:'auto'});
+  });
+  close.addEventListener('click',closeViewer);
+  previous.addEventListener('click',function () { move(-1); });
+  next.addEventListener('click',function () { move(1); });
+  dialog.addEventListener('close',afterClose);
+  dialog.addEventListener('cancel',function (event) { event.preventDefault(); closeViewer(); });
+  dialog.addEventListener('click',function (event) {
+    if (event.target !== dialog) return;
+    var r = dialog.getBoundingClientRect();
+    if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) closeViewer();
+  });
+  dialog.addEventListener('keydown',function (event) {
+    if (event.key === 'ArrowLeft') { event.preventDefault(); move(-1); }
+    else if (event.key === 'ArrowRight') { event.preventDefault(); move(1); }
+  });
+  var touch = null;
+  var stage = document.getElementById('ob-works-stage');
+  stage.addEventListener('pointerdown',function (event) {
+    if (event.pointerType === 'touch' && event.target.tagName !== 'BUTTON') touch = {x:event.clientX,y:event.clientY,id:event.pointerId};
+  });
+  stage.addEventListener('pointerup',function (event) {
+    if (!touch || event.pointerId !== touch.id) return;
+    var dx = event.clientX - touch.x;
+    var dy = event.clientY - touch.y;
+    touch = null;
+    if (Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy) * 1.5) move(dx < 0 ? 1 : -1);
+  });
+  stage.addEventListener('pointercancel',function () { touch = null; });
+
+  // Only repair a block accidentally placed in the Tilda footer; preserve a correct main position.
+  function placeSection() {
+    var record = section.closest('.r');
+    if (!record || !record.closest('#t-footer,footer')) return;
+    var legacyIds = ['rec592897129','rec592897008','rec588917529','rec588917530','rec588917464','rec588917465',
+      'rec589445808','rec589445809','rec589444524','rec589444525','rec248570190','rec248569267',
+      'rec248547939','rec89713529','rec90379425','rec90688002','rec248553157','rec248553158','rec248553164','rec248553165','rec248553166'];
+    var candidates = legacyIds.map(function (id) { return document.getElementById(id); }).filter(function (node) {
+      return node && !node.closest('#t-footer,footer');
+    });
+    candidates.sort(function (a,b) { return a.compareDocumentPosition(b) & 2 ? 1 : -1; });
+    var reviews = document.getElementById('burokna-feedback');
+    var target = candidates[0] || (reviews && reviews.parentElement) || document.getElementById('t-footer');
+    if (target && target.parentNode && !record.contains(target)) target.parentNode.insertBefore(record,target);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded',placeSection,{once:true});
+  else placeSection();
+
+  useLocalFallback();
+  var seed = document.getElementById('ob-works-seed');
+  var initial = seed ? parse(seed.textContent) : null;
+  if (initial) render(initial);
+  try {
+    var cachedText = sessionStorage.getItem(CACHE_KEY);
+    if (cachedText && cachedText.length <= MAX_JSON_LENGTH) {
+      var cached = JSON.parse(cachedText);
+      var age = Date.now() - cached.saved_at;
+      if (Number.isFinite(age) && age >= 0 && age < CACHE_TTL) {
+        var cachedFeed = validate(cached.feed);
+        if (cachedFeed) render(cachedFeed);
+      } else sessionStorage.removeItem(CACHE_KEY);
+    }
+  } catch (e) { /* Storage restrictions do not prevent the gallery from working. */ }
+
+  var controller = typeof AbortController === 'function' ? new AbortController() : null;
+  var timer = controller ? setTimeout(function () { controller.abort(); },12000) : null;
+  fetch(FEED_URL,{credentials:'omit',cache:'no-cache',referrerPolicy:'no-referrer',signal:controller ? controller.signal : undefined})
+    .then(function (response) {
+      if (!response.ok || Number(response.headers.get('content-length')) > MAX_JSON_LENGTH) throw new Error('Unavailable feed');
+      return response.text();
+    })
+    .then(function (text) {
+      var feed = parse(text);
+      if (!feed || Date.parse(feed.updated_at) < state.updated) return;
+      render(feed);
+      try {
+        var value = JSON.stringify({saved_at:Date.now(),feed:feed});
+        if (value.length <= MAX_JSON_LENGTH) sessionStorage.setItem(CACHE_KEY,value);
+      } catch (e) { /* The in-page gallery remains available without cache. */ }
+    })
+    .catch(function () { /* Keep validated seed or cached photos, otherwise retain the album link. */ })
+    .finally(function () { if (timer) clearTimeout(timer); });
+})();
+</script>
