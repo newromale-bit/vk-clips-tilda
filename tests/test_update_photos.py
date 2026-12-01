@@ -1,16 +1,17 @@
 """Offline integration safeguards. All image URLs below are synthetic fixtures."""
 
-import copy
 import io
 import json
 import os
+import struct
 import tempfile
 import unittest
+import zlib
 from contextlib import redirect_stdout
 from datetime import date
 from pathlib import Path
 from unittest.mock import Mock, patch
-from urllib.error import HTTPError, URLError
+from urllib.error import URLError
 from urllib.parse import parse_qs, urlsplit
 
 import update_photos as subject
@@ -35,6 +36,13 @@ def response(items, count=None):
     if count is not None:
         data["count"] = count
     return {"status": "success", "code": 200, "data": data}
+
+
+def png_image(red=0, green=0, blue=0):
+    """Produce a real 1×1 RGB PNG fixture without external dependencies."""
+    def chunk(name, data):
+        return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data) & 0xFFFFFFFF)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes([0, red, green, blue]))) + chunk(b"IEND", b"")
 
 
 class AlbumResponseTests(unittest.TestCase):
@@ -232,9 +240,14 @@ class StorageAndLiveGuardTests(unittest.TestCase):
         self.assertFalse(self.destination.exists())
 
     def test_live_allowed_after_start_date_with_explicit_budget(self):
-        with patch.object(subject, "today_utc", return_value=date(2026, 12, 7)), patch.object(subject, "request_payload", return_value=response([photo()], 1)) as network, patch.dict(os.environ, {"PHOTOS_START_DATE": "2026-12-07"}), redirect_stdout(io.StringIO()):
-            self.assertEqual(subject.main(["--request-budget", "1", "--output", str(self.destination)]), 0)
+        asset_directory = Path(self.directory.name) / "photos"
+        with patch.object(subject, "today_utc", return_value=date(2026, 12, 7)), patch.object(subject, "request_payload", return_value=response([photo()], 1)) as network, patch.object(subject, "download_image", return_value=png_image()) as images, patch.dict(os.environ, {"PHOTOS_START_DATE": "2026-12-07"}), redirect_stdout(io.StringIO()):
+            self.assertEqual(subject.main(["--request-budget", "1", "--output", str(self.destination), "--mirror-dir", str(asset_directory)]), 0)
             network.assert_called_once_with(0, 100)
+            self.assertEqual(images.call_count, 2)
+        saved = json.loads(self.destination.read_text())
+        self.assertTrue(saved["photos"][0]["url"].startswith(subject.ASSET_BASE_URL))
+        self.assertTrue((asset_directory / ".gitkeep").is_file())
 
     def test_later_start_date_is_respected(self):
         with patch.object(subject, "today_utc", return_value=date(2026, 12, 7)), patch.object(subject, "request_payload") as network, patch.dict(os.environ, {"PHOTOS_START_DATE": "2027-01-01"}), redirect_stdout(io.StringIO()):
@@ -277,6 +290,121 @@ class RequestConstructionTests(unittest.TestCase):
             with self.assertRaises(subject.ConfigurationError):
                 subject.request_payload(0, 100)
             opener.assert_not_called()
+
+
+class ImageCacheTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.destination = Path(self.directory.name) / "feeds" / "works.json"
+        self.assets = Path(self.directory.name) / "photos" / "windows-works"
+
+    def test_complete_40_album_uses_one_api_request_and_stable_image_files(self):
+        api = Mock(return_value=response([photo(457239409 + i) for i in range(40)], 40))
+        images = Mock(return_value=png_image(10, 20, 30))
+        count = subject.update_feed(api, 1, self.destination, cache_images=True, asset_directory=self.assets, fetch_image=images)
+        self.assertEqual(count, 40)
+        api.assert_called_once_with(0, 100)
+        self.assertEqual(images.call_count, 80)
+        feed = json.loads(self.destination.read_text())
+        self.assertEqual(len(feed["photos"]), 40)
+        for item in feed["photos"]:
+            self.assertTrue(item["url"].startswith(subject.ASSET_BASE_URL))
+            self.assertEqual((self.assets / item["url"].split("/")[-1]).read_bytes(), png_image(10, 20, 30))
+        self.assertEqual(len(list(self.assets.glob("*.png"))), 40)
+
+    def test_download_failure_keeps_previous_json_and_images_unchanged(self):
+        original = response([photo()], 1)
+        subject.update_feed(lambda *_: original, 1, self.destination, cache_images=True, asset_directory=self.assets, fetch_image=lambda _: png_image(1, 2, 3))
+        previous_json = self.destination.read_bytes()
+        previous_files = {path.name: path.read_bytes() for path in self.assets.iterdir()}
+        images = Mock(side_effect=[png_image(4, 5, 6), URLError("fixture failure")])
+        with self.assertRaises(URLError):
+            subject.update_feed(lambda *_: response([photo(457239410)], 1), 1, self.destination, cache_images=True, asset_directory=self.assets, fetch_image=images)
+        self.assertEqual(self.destination.read_bytes(), previous_json)
+        self.assertEqual({path.name: path.read_bytes() for path in self.assets.iterdir()}, previous_files)
+
+    def test_feed_write_failure_rolls_back_new_files_without_removing_old_ones(self):
+        subject.update_feed(lambda *_: response([photo()], 1), 1, self.destination, cache_images=True, asset_directory=self.assets, fetch_image=lambda _: png_image(1, 2, 3))
+        previous_json = self.destination.read_bytes()
+        previous_files = {path.name: path.read_bytes() for path in self.assets.iterdir()}
+        with patch.object(subject, "save_feed", side_effect=OSError("fixture failure")):
+            with self.assertRaises(OSError):
+                subject.update_feed(lambda *_: response([photo(457239410)], 1), 1, self.destination, cache_images=True, asset_directory=self.assets, fetch_image=lambda _: png_image(4, 5, 6))
+        self.assertEqual(self.destination.read_bytes(), previous_json)
+        self.assertEqual({path.name: path.read_bytes() for path in self.assets.iterdir()}, previous_files)
+
+    def test_successful_empty_album_clears_feed_and_retains_previous_images_for_cached_json(self):
+        subject.update_feed(lambda *_: response([photo()], 1), 1, self.destination, cache_images=True, asset_directory=self.assets, fetch_image=lambda _: png_image())
+        (self.assets / "operator-note.txt").write_text("leave unrelated files alone")
+        images = Mock()
+        subject.update_feed(lambda *_: response([], 0), 1, self.destination, cache_images=True, asset_directory=self.assets, fetch_image=images)
+        self.assertEqual(json.loads(self.destination.read_text())["photos"], [])
+        images.assert_not_called()
+        self.assertTrue((self.assets / ".gitkeep").exists())
+        self.assertEqual(len(list(self.assets.glob("*.png"))), 1)
+        self.assertEqual((self.assets / "operator-note.txt").read_text(), "leave unrelated files alone")
+        subject.update_feed(lambda *_: response([], 0), 1, self.destination, cache_images=True, asset_directory=self.assets, fetch_image=images)
+        self.assertEqual(list(self.assets.glob("*.png")), [])
+
+    def test_first_successful_empty_album_creates_trackable_directory(self):
+        subject.update_feed(lambda *_: response([], 0), 1, self.destination, cache_images=True, asset_directory=self.assets, fetch_image=Mock())
+        self.assertTrue((self.assets / ".gitkeep").exists())
+
+    def test_content_hashes_reuse_files_and_retain_only_one_previous_generation(self):
+        for color, expected_count in [((1, 2, 3), 1), ((1, 2, 3), 1), ((4, 5, 6), 2), ((7, 8, 9), 2)]:
+            subject.update_feed(lambda *_: response([photo()], 1), 1, self.destination, cache_images=True, asset_directory=self.assets, fetch_image=lambda _, color=color: png_image(*color))
+            self.assertEqual(len(list(self.assets.glob("*.png"))), expected_count)
+        feed = json.loads(self.destination.read_text())
+        self.assertEqual((self.assets / feed["photos"][0]["url"].split("/")[-1]).read_bytes(), png_image(7, 8, 9))
+
+    def test_same_full_and_thumbnail_url_is_downloaded_only_once(self):
+        item = photo()
+        item["sizes"] = item["sizes"][-1:]
+        images = Mock(return_value=png_image())
+        subject.update_feed(lambda *_: response([item], 1), 1, self.destination, cache_images=True, asset_directory=self.assets, fetch_image=images)
+        images.assert_called_once()
+
+    def test_html_svg_and_oversized_images_are_rejected(self):
+        bad_contents = [b"<html>not an image</html>", b"<svg xmlns='http://www.w3.org/2000/svg'></svg>", b"\x89PNG\r\n\x1a\n", png_image() + b"bad trailer"]
+        for content in bad_contents:
+            with self.subTest(content=content[:12]):
+                with self.assertRaises(subject.InvalidImage):
+                    subject.image_extension(content)
+        with patch.object(subject, "MAX_IMAGE_BYTES", 20):
+            with self.assertRaises(subject.InvalidImage):
+                subject.image_extension(png_image())
+
+    def test_batch_size_limit_does_not_publish_partial_cache(self):
+        with patch.object(subject, "MAX_ALBUM_BYTES", len(png_image()) + 1):
+            with self.assertRaises(subject.InvalidImage):
+                subject.update_feed(lambda *_: response([photo()], 1), 1, self.destination, cache_images=True, asset_directory=self.assets, fetch_image=lambda _: png_image())
+        self.assertFalse(self.destination.exists())
+        self.assertFalse(self.assets.exists())
+
+    def test_cdn_download_has_no_rapidapi_credentials(self):
+        fake_response = Mock(status=200, headers={"Content-Type": "image/png"})
+        fake_response.read.return_value = png_image()
+        fake_response.__enter__ = Mock(return_value=fake_response)
+        fake_response.__exit__ = Mock(return_value=False)
+        opener = Mock()
+        opener.open.return_value = fake_response
+        with patch.object(subject, "build_opener", return_value=opener), patch.dict(os.environ, {"RAPIDAPI_KEY": "synthetic-test-secret"}):
+            self.assertEqual(subject.download_image("https://sun9-1.userapi.com/test/picture.png"), png_image())
+        request = opener.open.call_args.args[0]
+        self.assertFalse(any("rapidapi" in name.lower() or "cookie" in name.lower() or "authorization" in name.lower() for name, _ in request.header_items()))
+        self.assertNotIn("synthetic-test-secret", request.full_url)
+
+    def test_cdn_wrong_content_type_is_rejected(self):
+        fake_response = Mock(status=200, headers={"Content-Type": "text/html"})
+        fake_response.read.return_value = png_image()
+        fake_response.__enter__ = Mock(return_value=fake_response)
+        fake_response.__exit__ = Mock(return_value=False)
+        opener = Mock()
+        opener.open.return_value = fake_response
+        with patch.object(subject, "build_opener", return_value=opener):
+            with self.assertRaises(subject.InvalidImage):
+                subject.download_image("https://sun9-1.userapi.com/test/picture.png")
 
 
 if __name__ == "__main__":

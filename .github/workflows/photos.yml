@@ -1,4 +1,4 @@
-name: Prepare and update Windows works album
+name: Update Windows works album
 
 on:
   push:
@@ -11,22 +11,11 @@ on:
       - 'update_photos.py'
       - 'tests/test_update_photos.py'
       - '.github/workflows/photos.yml'
-  workflow_dispatch:
-    inputs:
-      run_live:
-        description: 'Fetch the selected VK album using the existing RapidAPI allowance'
-        required: true
-        type: boolean
-        default: false
-      request_budget:
-        description: 'Maximum API requests for this run; no retries (1–5)'
-        required: true
-        type: choice
-        default: '1'
-        options: ['1', '2', '3', '4', '5']
+  schedule:
+    - cron: '23 1 7 * *'
 
-# No schedule is enabled: the existing five monthly requests are allocated
-# to clips. Agree on an album allocation before adding a scheduled trigger.
+# Basic: one album request plus four Windows clips requests each month.
+# No live manual trigger or automatic retries can spend an extra request.
 permissions:
   contents: read
 
@@ -50,22 +39,21 @@ jobs:
 
   update:
     needs: validate
-    if: github.event_name == 'workflow_dispatch' && inputs.run_live && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main' && github.run_attempt == 1
     permissions:
       contents: write
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - name: Update only the selected works album
         env:
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY || secrets.RAPIDAPI__KEY }}
-          REQUEST_BUDGET: ${{ inputs.request_budget }}
-        run: python3 update_photos.py --request-budget "$REQUEST_BUDGET"
-      - name: Commit only the photo feed
+        run: python3 update_photos.py --request-budget 1 --mirror-dir photos/windows-works
+      - name: Commit the photo feed and its images together
         run: |
           if [ ! -f feeds/windows-works.json ]; then exit 0; fi
-          git add feeds/windows-works.json
+          git add feeds/windows-works.json photos/windows-works/
           if git diff --cached --quiet; then exit 0; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'

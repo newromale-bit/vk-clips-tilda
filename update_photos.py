@@ -5,8 +5,10 @@ samples never read credentials and are suitable for CI and integration checks.
 """
 
 import argparse
+import hashlib
 import json
 import os
+import re
 import sys
 import tempfile
 from datetime import date, datetime, timezone
@@ -28,6 +30,11 @@ MAX_RESPONSE_BYTES = 20 * 1024 * 1024
 MAX_SAFE_INTEGER = 9007199254740991
 EARLIEST_LIVE_DATE = date(2026, 12, 7)
 DEFAULT_OUTPUT = ROOT / "feeds" / "windows-works.json"
+DEFAULT_ASSET_DIRECTORY = ROOT / "photos" / "windows-works"
+ASSET_BASE_URL = "https://raw.githubusercontent.com/newromale-bit/vk-clips-tilda/main/photos/windows-works/"
+MAX_IMAGE_BYTES = 8 * 1024 * 1024
+MAX_ALBUM_BYTES = 128 * 1024 * 1024
+MANAGED_ASSET_NAME = re.compile(r"[1-9][0-9]*-[0-9a-f]{64}\.(?:jpg|png|webp)\Z")
 
 
 class InvalidResponse(ValueError):
@@ -40,6 +47,10 @@ class IncompleteAlbum(InvalidResponse):
 
 class ConfigurationError(ValueError):
     """Live fetching is not explicitly enabled or is incorrectly configured."""
+
+
+class InvalidImage(InvalidResponse):
+    """An image could not be cached safely; keep the previous gallery."""
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -206,6 +217,40 @@ def request_payload(offset, count):
         return json.loads(body)
 
 
+def image_extension(content):
+    """Check a bounded raster-file signature; HTML and SVG are never stored."""
+    if not isinstance(content, bytes) or not 12 <= len(content) <= MAX_IMAGE_BYTES:
+        raise InvalidImage("Invalid image size")
+    if content.startswith(b"\xff\xd8\xff") and b"\xff\xd9" in content[-64:]:
+        return "jpg"
+    if content.startswith(b"\x89PNG\r\n\x1a\n") and content[-12:-8] == b"\x00\x00\x00\x00" and content[-8:-4] == b"IEND":
+        return "png"
+    if content.startswith(b"RIFF") and content[8:12] == b"WEBP" and int.from_bytes(content[4:8], "little") + 8 == len(content):
+        return "webp"
+    raise InvalidImage("Unsupported or truncated raster image")
+
+
+def download_image(url):
+    """Download a public CDN image without the RapidAPI secret or retries.
+
+    These are image-CDN requests, not extra RapidAPI requests. No cookies or
+    authentication are carried from the API request to the image host.
+    """
+    request = Request(media_url(url), headers={
+        "Accept": "image/jpeg,image/png,image/webp",
+    })
+    with build_opener(NoRedirect).open(request, timeout=30) as response:
+        if response.status != 200:
+            raise InvalidImage("Unexpected image HTTP status")
+        content = response.read(MAX_IMAGE_BYTES + 1)
+        extension = image_extension(content)
+        declared_type = (response.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+        expected_types = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}
+        if declared_type and declared_type != expected_types[extension]:
+            raise InvalidImage("Image content type does not match the file")
+        return content
+
+
 def make_feed(photos):
     return {
         "version": 1,
@@ -239,9 +284,118 @@ def save_feed(destination, feed):
             temporary_path.unlink(missing_ok=True)
 
 
-def update_feed(fetch_page, request_budget, destination):
+def previous_asset_names(destination):
+    """Keep one previous generation for cached JSON still served to visitors."""
+    try:
+        destination = Path(destination)
+        if destination.stat().st_size > MAX_RESPONSE_BYTES:
+            return set()
+        previous = json.loads(destination.read_text(encoding="utf-8"))
+        if not isinstance(previous, dict) or previous.get("owner_id") != OWNER_ID or previous.get("album_id") != ALBUM_ID:
+            return set()
+        photos = previous.get("photos")
+        if not isinstance(photos, list) or len(photos) > MAX_REQUEST_BUDGET * PAGE_SIZE:
+            return set()
+        names = set()
+        for item in photos:
+            if not isinstance(item, dict):
+                continue
+            for field in ("url", "thumbnail_url"):
+                url = item.get(field)
+                if isinstance(url, str) and url.startswith(ASSET_BASE_URL):
+                    name = url[len(ASSET_BASE_URL):]
+                    if MANAGED_ASSET_NAME.fullmatch(name):
+                        names.add(name)
+        return names
+    except (OSError, UnicodeError, ValueError):
+        return set()
+
+
+def cache_and_save_feed(destination, feed, asset_directory, fetch_image=download_image):
+    """Prepare every image before publishing the new JSON snapshot.
+
+    Image names include the complete content hash, so replacing a gallery
+    cannot overwrite an unrelated previous image. One previous generation is
+    retained for cached JSON; older files are removed only after the new feed
+    was written successfully. The workflow must commit the JSON and this asset
+    directory together in one commit.
+    """
+    destination = Path(destination)
+    asset_directory = Path(asset_directory)
+    asset_directory.parent.mkdir(parents=True, exist_ok=True)
+    cached_feed = dict(feed)
+    cached_feed["photos"] = [dict(photo) for photo in feed["photos"]]
+    previous_names = previous_asset_names(destination)
+    kept_names = set()
+    downloaded = {}
+    total_bytes = 0
+    stored_bytes = 0
+    created_paths = []
+
+    with tempfile.TemporaryDirectory(prefix=".windows-works-", dir=asset_directory.parent) as staging_name:
+        staging = Path(staging_name)
+        for photo in cached_feed["photos"]:
+            for field in ("url", "thumbnail_url"):
+                source_url = media_url(photo[field])
+                if source_url not in downloaded:
+                    content = fetch_image(source_url)
+                    extension = image_extension(content)
+                    total_bytes += len(content)
+                    if total_bytes > MAX_ALBUM_BYTES:
+                        raise InvalidImage("Album image download exceeds the batch limit")
+                    downloaded[source_url] = (content, extension, hashlib.sha256(content).hexdigest())
+                content, extension, digest = downloaded[source_url]
+                filename = f"{photo['id']}-{digest}.{extension}"
+                if filename not in kept_names:
+                    stored_bytes += len(content)
+                    if stored_bytes > MAX_ALBUM_BYTES:
+                        raise InvalidImage("Album cache exceeds the batch limit")
+                kept_names.add(filename)
+                staged_path = staging / filename
+                if not staged_path.exists():
+                    staged_path.write_bytes(content)
+                photo[field] = ASSET_BASE_URL + filename
+
+        asset_directory.mkdir(parents=True, exist_ok=True)
+        # Git cannot track an empty directory; keep the path stageable even
+        # when a successful empty album removes its last managed image.
+        (asset_directory / ".gitkeep").touch(exist_ok=True)
+        try:
+            for staged_path in staging.iterdir():
+                target = asset_directory / staged_path.name
+                if target.is_file() and target.read_bytes() == staged_path.read_bytes():
+                    continue
+                existed = target.exists()
+                staged_path.replace(target)
+                if not existed:
+                    created_paths.append(target)
+            save_feed(destination, cached_feed)
+        except BaseException:
+            # Previous referenced files have not been removed. Discard only
+            # this attempt's new unreferenced files if publication failed.
+            for path in created_paths:
+                path.unlink(missing_ok=True)
+            raise
+
+    cleanup_failed = False
+    retained_names = kept_names | previous_names
+    for path in asset_directory.iterdir():
+        if path.name not in retained_names and MANAGED_ASSET_NAME.fullmatch(path.name) and path.is_file():
+            try:
+                path.unlink()
+            except OSError:
+                cleanup_failed = True
+    if cleanup_failed:
+        print("Photo feed saved; some unreferenced cache files could not be removed.", file=sys.stderr)
+
+
+def update_feed(fetch_page, request_budget, destination, *, cache_images=False, asset_directory=DEFAULT_ASSET_DIRECTORY, fetch_image=None):
     photos = collect_photos(fetch_page, request_budget)
-    save_feed(destination, make_feed(photos))
+    feed = make_feed(photos)
+    if cache_images:
+        cache_and_save_feed(destination, feed, asset_directory, fetch_image or download_image)
+    else:
+        save_feed(destination, feed)
     return len(photos)
 
 
@@ -253,6 +407,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sample", type=Path, action="append", help="Saved API response; repeat for subsequent pages. No network or credentials.")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--mirror-dir", "--asset-dir", dest="asset_directory", type=Path, default=DEFAULT_ASSET_DIRECTORY, help="Directory for stable cached images. Used only for live updates.")
     parser.add_argument("--request-budget", type=int, default=0, help="Explicit maximum live API calls, 1–5. Default 0 disables live fetching.")
     args = parser.parse_args(argv)
 
@@ -270,7 +425,7 @@ def main(argv=None):
     if today_utc() < start_date:
         print(f"Photo updates start on {start_date.isoformat()}. No API request was made.")
         return 0
-    count = update_feed(request_payload, args.request_budget, args.output)
+    count = update_feed(request_payload, args.request_budget, args.output, cache_images=True, asset_directory=args.asset_directory)
     print(f"Selected works album: {count} photos saved.")
     return 0
 
@@ -279,9 +434,9 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except HTTPError as exc:
-        sys.exit(f"RapidAPI HTTP {exc.code}. Previous photo feed kept; no retry made.")
+        sys.exit(f"Source HTTP {exc.code}. Previous photo feed kept; no retry made.")
     except (URLError, TimeoutError):
-        sys.exit("RapidAPI could not be reached. Previous photo feed kept; no retry made.")
+        sys.exit("A required data or image source could not be reached. Previous photo feed kept; no retry made.")
     except ConfigurationError:
         sys.exit("Photo update is disabled or misconfigured. No replacement was written.")
     except (ValueError, KeyError, TypeError, AttributeError, IndexError, UnicodeError):

@@ -6,8 +6,7 @@ on:
       - '.github/workflows/clips.yml'
       - 'update.py'
   schedule:
-    - cron: '23 1 2,12,22 * *'
-    - cron: '23 1 7,17 * *'
+    - cron: '23 1 2,12,17,22 * *'
 permissions:
   contents: read
 
@@ -42,19 +41,18 @@ jobs:
     timeout-minutes: 4
     steps:
       - uses: actions/checkout@v4
-      - name: Update one community
+      - name: Update Windows clips only
         env:
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY || secrets.RAPIDAPI__KEY }}
-          SITE: ${{ github.event.schedule == '23 1 2,12,22 * *' && 'windows' || 'zaga' }}
         run: |
           if [ -z "$RAPIDAPI_KEY" ]; then
             echo 'RAPIDAPI_KEY is missing. Existing feed kept.'
             exit 1
           fi
-          python3 update.py "$SITE"
+          python3 update.py windows
       - name: Commit updated feed
         run: |
-          git add feeds/*.json
+          git add feeds/windows.json
           if git diff --cached --quiet; then exit 0; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'

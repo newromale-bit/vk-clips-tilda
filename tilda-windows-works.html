@@ -1,8 +1,9 @@
 <!--
-  «Окна Бурятии» / «Наши работы» — only VK album -54267287_311340645.
+  «Окна Бурятии» / «Наши работы» — original local gallery, then VK album -54267287_311340645.
   Replace the existing HTML in rec6026744501, keeping this section ID and its position.
-  Before publishing, replace the entire #ob-works-seed JSON with the validated real feed.
-  The empty seed below deliberately shows only the album link. Never seed unrelated photos.
+  Install the complete block as-is: the original 13 site photos remain until the first valid album feed.
+  The empty #ob-works-seed is deliberately not album data. Never copy the local fallback into it.
+  A valid feed, including an empty album, replaces the local gallery. Errors preserve the last valid view.
   The public JSON contains no API credentials. API access and refresh scheduling stay server-side.
 -->
 <style>
@@ -60,8 +61,24 @@
 <section id="ob-work-teaser" aria-labelledby="ob-works-title">
   <div class="ob-works-inner">
     <h2 id="ob-works-title">Наши работы</h2>
-    <p id="ob-works-empty" class="ob-works-empty">Посмотрите фотографии наших работ в альбоме ВКонтакте.</p>
-    <div id="ob-works-grid" class="ob-works-grid" hidden></div>
+    <p id="ob-works-empty" class="ob-works-empty" hidden>Посмотрите фотографии наших работ в альбоме ВКонтакте.</p>
+    <!-- Existing site photos, retained locally until a validated VK album feed replaces them.
+         These cards are not asserted to belong to the selected VK album and are never cached as its feed. -->
+    <div id="ob-works-grid" class="ob-works-grid" data-gallery-source="local">
+      <a class="ob-works-card" data-local-photo="0" href="https://static.tildacdn.com/tild3064-3462-4436-a134-663434333137/window-13.jpg" target="_blank" rel="noopener noreferrer"><span class="ob-works-card-fallback" aria-hidden="true">Открыть фото</span><img src="https://static.tildacdn.com/tild3064-3462-4436-a134-663434333137/window-13.jpg" alt="Окно в квартире" loading="lazy" decoding="async"></a>
+      <a class="ob-works-card" data-local-photo="1" href="https://static.tildacdn.com/tild3564-3939-4338-b132-353831636466/__.jpg" target="_blank" rel="noopener noreferrer"><span class="ob-works-card-fallback" aria-hidden="true">Открыть фото</span><img src="https://static.tildacdn.com/tild3564-3939-4338-b132-353831636466/__.jpg" alt="Лоджия с деревянной отделкой" loading="lazy" decoding="async"></a>
+      <a class="ob-works-card" data-local-photo="2" href="https://static.tildacdn.com/tild3931-3034-4637-b063-313430303839/balkono-spb.jpg" target="_blank" rel="noopener noreferrer"><span class="ob-works-card-fallback" aria-hidden="true">Открыть фото</span><img src="https://static.tildacdn.com/tild3931-3034-4637-b063-313430303839/balkono-spb.jpg" alt="Остекление балкона" loading="lazy" decoding="async"></a>
+      <a class="ob-works-card" data-local-photo="3" href="https://static.tildacdn.com/tild3134-6532-4333-a361-613839653566/9bXERqIZo44.jpg" target="_blank" rel="noopener noreferrer"><span class="ob-works-card-fallback" aria-hidden="true">Открыть фото</span><img src="https://static.tildacdn.com/tild3134-6532-4333-a361-613839653566/9bXERqIZo44.jpg" alt="Входная группа" loading="lazy" decoding="async"></a>
+      <a class="ob-works-card" data-local-photo="4" href="https://static.tildacdn.com/tild3937-3432-4166-b035-373137653663/cottage-2.jpg" target="_blank" rel="noopener noreferrer" hidden><span class="ob-works-card-fallback" aria-hidden="true">Открыть фото</span><img src="https://static.tildacdn.com/tild3937-3432-4166-b035-373137653663/cottage-2.jpg" alt="Остекление эркера" loading="lazy" decoding="async"></a>
+      <a class="ob-works-card" data-local-photo="5" href="https://static.tildacdn.com/tild6431-3035-4237-a362-323333333030/UQ981vjCf1M.jpg" target="_blank" rel="noopener noreferrer" hidden><span class="ob-works-card-fallback" aria-hidden="true">Открыть фото</span><img src="https://static.tildacdn.com/tild6431-3035-4237-a362-323333333030/UQ981vjCf1M.jpg" alt="Стеклянная дверь в оранжевой раме" loading="lazy" decoding="async"></a>
+      <a class="ob-works-card" data-local-photo="6" href="https://static.tildacdn.com/tild3165-6136-4463-b630-653139376266/_.jpg" target="_blank" rel="noopener noreferrer" hidden><span class="ob-works-card-fallback" aria-hidden="true">Открыть фото</span><img src="https://static.tildacdn.com/tild3165-6136-4463-b630-653139376266/_.jpg" alt="Горизонтальные жалюзи" loading="lazy" decoding="async"></a>
+      <a class="ob-works-card" data-local-photo="7" href="https://static.tildacdn.com/tild3239-3961-4435-a464-373233616332/cottage-9.jpg" target="_blank" rel="noopener noreferrer" hidden><span class="ob-works-card-fallback" aria-hidden="true">Открыть фото</span><img src="https://static.tildacdn.com/tild3239-3961-4435-a464-373233616332/cottage-9.jpg" alt="Окна двухэтажного дома" loading="lazy" decoding="async"></a>
+      <a class="ob-works-card" data-local-photo="8" href="https://static.tildacdn.com/tild3432-3565-4564-b336-616261383836/lRr0hLr6kY0.jpg" target="_blank" rel="noopener noreferrer" hidden><span class="ob-works-card-fallback" aria-hidden="true">Открыть фото</span><img src="https://static.tildacdn.com/tild3432-3565-4564-b336-616261383836/lRr0hLr6kY0.jpg" alt="Белая дверь с матовым стеклом" loading="lazy" decoding="async"></a>
+      <a class="ob-works-card" data-local-photo="9" href="https://static.tildacdn.com/tild3132-6335-4838-b134-353935363433/window-20.jpg" target="_blank" rel="noopener noreferrer" hidden><span class="ob-works-card-fallback" aria-hidden="true">Открыть фото</span><img src="https://static.tildacdn.com/tild3132-6335-4838-b134-353935363433/window-20.jpg" alt="Окно с верхней форточкой" loading="lazy" decoding="async"></a>
+      <a class="ob-works-card" data-local-photo="10" href="https://static.tildacdn.com/tild3162-6237-4662-b330-373536303834/vnutrennyaya-otdelka.jpg" target="_blank" rel="noopener noreferrer" hidden><span class="ob-works-card-fallback" aria-hidden="true">Открыть фото</span><img src="https://static.tildacdn.com/tild3162-6237-4662-b330-373536303834/vnutrennyaya-otdelka.jpg" alt="Лоджия с подоконником-столешницей" loading="lazy" decoding="async"></a>
+      <a class="ob-works-card" data-local-photo="11" href="https://static.tildacdn.com/tild6430-3164-4931-a564-373135646336/osteklenie-lodziy-sp.jpg" target="_blank" rel="noopener noreferrer" hidden><span class="ob-works-card-fallback" aria-hidden="true">Открыть фото</span><img src="https://static.tildacdn.com/tild6430-3164-4931-a564-373135646336/osteklenie-lodziy-sp.jpg" alt="Панорамное остекление балкона" loading="lazy" decoding="async"></a>
+      <a class="ob-works-card" data-local-photo="12" href="https://static.tildacdn.com/tild3735-3333-4966-b535-343763666366/________.jpg" target="_blank" rel="noopener noreferrer" hidden><span class="ob-works-card-fallback" aria-hidden="true">Открыть фото</span><img src="https://static.tildacdn.com/tild3735-3333-4966-b535-343763666366/________.jpg" alt="Шкаф с раздвижными дверцами" loading="lazy" decoding="async"></a>
+    </div>
     <div class="ob-works-actions">
       <button id="ob-works-more" class="ob-works-more" type="button" aria-expanded="false" aria-controls="ob-works-grid" hidden>Показать все фото</button>
       <a class="ob-works-album" href="https://vk.ru/album-54267287_311340645" target="_blank" rel="noopener noreferrer">Открыть альбом ВКонтакте ↗</a>
@@ -117,7 +134,7 @@
   var previous = document.getElementById('ob-works-prev');
   var next = document.getElementById('ob-works-next');
   var close = document.getElementById('ob-works-close');
-  var state = {photos:[], updated:0, signature:'', expanded:false, activeId:null, focusBefore:null, scroll:null};
+  var state = {photos:[], source:'none', updated:0, signature:'', expanded:false, activeId:null, focusBefore:null, scroll:null};
 
   function mediaURL(value) {
     if (typeof value !== 'string' || value.length > 8192) return null;
@@ -184,6 +201,45 @@
     more.textContent = state.expanded ? 'Свернуть фотографии' : 'Показать все фото';
   }
 
+  function bindPhotoLink(card,id) {
+    if (typeof dialog.showModal === 'function') card.setAttribute('aria-haspopup','dialog');
+    card.addEventListener('click',function (event) {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||
+          typeof dialog.showModal !== 'function') return;
+      if (openViewer(id,card)) event.preventDefault();
+    });
+  }
+
+  // Trusted, already-published site cards are a separate local source, never a VK feed or cache entry.
+  function useLocalFallback() {
+    var photos = [];
+    Array.from(grid.querySelectorAll('a[data-local-photo]')).forEach(function (card,index) {
+      var image = card.querySelector('img');
+      if (!image) return;
+      try {
+        var full = new URL(card.getAttribute('href'));
+        var thumb = new URL(image.getAttribute('src'));
+        if ([full,thumb].some(function (u) {
+          return u.protocol !== 'https:' || u.hostname !== 'static.tildacdn.com' || u.username || u.password || u.port;
+        })) return;
+        var id = 'local-' + index;
+        var photo = {id:id, local:true, url:full.href, text:image.alt || ''};
+        card.dataset.photoId = id;
+        card.setAttribute('aria-label',photoLabel(photo,index) + '. Открыть крупно');
+        image.addEventListener('error',function () { image.hidden = true; });
+        if (image.complete && !image.naturalWidth) image.hidden = true;
+        bindPhotoLink(card,id);
+        photos.push(photo);
+      } catch (e) { /* An invalid local card is not promoted into the interactive gallery. */ }
+    });
+    if (!photos.length) return;
+    state.photos = photos;
+    state.source = 'local';
+    grid.hidden = false;
+    empty.hidden = true;
+    updateExpansion();
+  }
+
   function render(feed) {
     var updated = Date.parse(feed.updated_at);
     if (updated < state.updated) return;
@@ -192,6 +248,8 @@
     if (signature === state.signature) return;
     state.signature = signature;
     state.photos = feed.photos;
+    state.source = 'album';
+    grid.dataset.gallerySource = 'album';
     var fragment = document.createDocumentFragment();
     feed.photos.forEach(function (p, index) {
       var card = document.createElement('a');
@@ -201,7 +259,6 @@
       card.rel = 'noopener noreferrer';
       card.dataset.photoId = String(p.id);
       card.setAttribute('aria-label', photoLabel(p,index) + '. Открыть крупно');
-      if (typeof dialog.showModal === 'function') card.setAttribute('aria-haspopup','dialog');
       var fallback = document.createElement('span');
       fallback.className = 'ob-works-card-fallback';
       fallback.textContent = 'Открыть фото';
@@ -216,11 +273,7 @@
       image.addEventListener('error',function () { image.hidden = true; });
       image.src = p.thumbnail_url;
       card.append(fallback,image);
-      card.addEventListener('click',function (event) {
-        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||
-            typeof dialog.showModal !== 'function') return;
-        if (openViewer(p.id,card)) event.preventDefault();
-      });
+      bindPhotoLink(card,p.id);
       fragment.appendChild(card);
     });
     grid.replaceChildren(fragment);
@@ -269,7 +322,8 @@
     counter.textContent = 'Фото ' + (index + 1) + ' из ' + state.photos.length;
     caption.textContent = p.text.trim().slice(0,1000);
     caption.hidden = !caption.textContent;
-    photoLink.href = p.vk_url;
+    photoLink.href = p.local ? p.url : p.vk_url;
+    photoLink.textContent = p.local ? 'Открыть фотографию ↗' : 'Открыть во ВКонтакте ↗';
     previous.hidden = next.hidden = state.photos.length < 2;
     large.alt = photoLabel(p,index);
     if (large.getAttribute('src') === p.url && large.complete && large.naturalWidth) return;
@@ -313,7 +367,7 @@
   large.addEventListener('load',function () { large.hidden = false; photoStatus.hidden = true; });
   large.addEventListener('error',function () {
     large.hidden = true;
-    photoStatus.textContent = 'Фотография временно недоступна. Её можно открыть во ВКонтакте.';
+    photoStatus.textContent = 'Фотография временно недоступна. Попробуйте открыть её по ссылке ниже.';
     photoStatus.hidden = false;
   });
   more.addEventListener('click',function () {
@@ -368,6 +422,7 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded',placeSection,{once:true});
   else placeSection();
 
+  useLocalFallback();
   var seed = document.getElementById('ob-works-seed');
   var initial = seed ? parse(seed.textContent) : null;
   if (initial) render(initial);
