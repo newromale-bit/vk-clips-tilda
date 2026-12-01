@@ -4,6 +4,7 @@ import io
 import json
 import os
 import struct
+import subprocess
 import tempfile
 import unittest
 import zlib
@@ -11,7 +12,7 @@ from contextlib import redirect_stdout
 from datetime import date
 from pathlib import Path
 from unittest.mock import Mock, patch
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 
 import update_photos as subject
@@ -233,25 +234,10 @@ class StorageAndLiveGuardTests(unittest.TestCase):
             network.assert_not_called()
         self.assertFalse(self.destination.exists())
 
-    def test_live_is_blocked_before_december_7_even_with_earlier_env_date(self):
-        with patch.object(subject, "today_utc", return_value=date(2026, 12, 1)), patch.object(subject, "request_payload") as network, patch.dict(os.environ, {"PHOTOS_START_DATE": "2026-01-01"}), redirect_stdout(io.StringIO()):
-            self.assertEqual(subject.main(["--request-budget", "1", "--output", str(self.destination)]), 0)
-            network.assert_not_called()
-        self.assertFalse(self.destination.exists())
-
-    def test_live_allowed_after_start_date_with_explicit_budget(self):
-        asset_directory = Path(self.directory.name) / "photos"
-        with patch.object(subject, "today_utc", return_value=date(2026, 12, 7)), patch.object(subject, "request_payload", return_value=response([photo()], 1)) as network, patch.object(subject, "download_image", return_value=png_image()) as images, patch.dict(os.environ, {"PHOTOS_START_DATE": "2026-12-07"}), redirect_stdout(io.StringIO()):
-            self.assertEqual(subject.main(["--request-budget", "1", "--output", str(self.destination), "--mirror-dir", str(asset_directory)]), 0)
-            network.assert_called_once_with(0, 100)
-            self.assertEqual(images.call_count, 2)
-        saved = json.loads(self.destination.read_text())
-        self.assertTrue(saved["photos"][0]["url"].startswith(subject.ASSET_BASE_URL))
-        self.assertTrue((asset_directory / ".gitkeep").is_file())
-
-    def test_later_start_date_is_respected(self):
-        with patch.object(subject, "today_utc", return_value=date(2026, 12, 7)), patch.object(subject, "request_payload") as network, patch.dict(os.environ, {"PHOTOS_START_DATE": "2027-01-01"}), redirect_stdout(io.StringIO()):
-            subject.main(["--request-budget", "1", "--output", str(self.destination)])
+    def test_positive_budget_alone_cannot_bypass_the_monthly_receipt(self):
+        with patch.object(subject, "request_payload") as network:
+            with self.assertRaises(subject.ConfigurationError):
+                subject.main(["--request-budget", "1", "--output", str(self.destination)])
             network.assert_not_called()
 
     def test_atomic_save_failure_keeps_original_and_cleans_temporary_file(self):
@@ -261,6 +247,230 @@ class StorageAndLiveGuardTests(unittest.TestCase):
                 subject.save_feed(self.destination, subject.make_feed([]))
         self.assertEqual(self.destination.read_text(), "old")
         self.assertEqual(list(self.destination.parent.glob("*.tmp")), [])
+
+
+class MonthlyReservationTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.request = self.root / "requests" / "windows-works-bootstrap-2026-12.json"
+        self.receipts = self.root / "receipts" / "windows-works"
+        self.destination = self.root / "feeds" / "windows-works.json"
+        self.assets = self.root / "photos" / "windows-works"
+        self.archive = self.root / "artifacts" / "windows-works-response.json"
+        self.request.parent.mkdir()
+        self.request_data = {
+            "version": 1, "id": subject.BOOTSTRAP_ID,
+            "owner_id": subject.OWNER_ID, "album_id": subject.ALBUM_ID,
+            "period": "2026-12", "request_budget": 1, "enabled": True,
+        }
+        self.request.write_text(json.dumps(self.request_data))
+        self.enterContext(patch.object(subject, "ROOT", self.root))
+        self.today = self.enterContext(patch.object(subject, "today_local", return_value=date(2026, 12, 1)))
+        self.enterContext(patch.dict(os.environ, {
+            "GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": subject.REPOSITORY,
+            "GITHUB_REF": "refs/heads/main", "GITHUB_EVENT_NAME": "push",
+            "GITHUB_RUN_ATTEMPT": "1", "GITHUB_RUN_ID": "123456789",
+            "PHOTOS_START_DATE": "2026-12-07",
+        }, clear=True))
+        self.enterContext(redirect_stdout(io.StringIO()))
+
+    def reserve(self, trigger="push"):
+        return subject.reserve_attempt(trigger, self.request, self.receipts)
+
+    def git(self, *args):
+        return subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True, text=True).stdout.strip()
+
+    def prepare_committed_receipt(self):
+        path = self.reserve()
+        self.git("init", "-q")
+        self.git("config", "user.name", "Offline Test")
+        self.git("config", "user.email", "test@example.invalid")
+        self.git("add", str(path.relative_to(self.root)))
+        self.git("commit", "-q", "-m", "Reserve one offline fixture attempt")
+        return path, self.git("rev-parse", "HEAD")
+
+    def live_args(self, path, commit):
+        return [
+            "--request-budget", "1", "--receipt", str(path), "--receipt-commit", commit,
+            "--output", str(self.destination), "--mirror-dir", str(self.assets),
+            "--response-archive", str(self.archive),
+        ]
+
+    def test_december_bootstrap_reserves_before_old_start_without_network(self):
+        with patch.object(subject, "request_payload") as network:
+            path = self.reserve()
+            network.assert_not_called()
+        receipt = json.loads(path.read_text())
+        self.assertEqual(path.name, "2026-12.json")
+        self.assertEqual(receipt["state"], "reserved")
+        self.assertEqual(receipt["trigger"], "bootstrap")
+        self.assertEqual(receipt["request_budget"], 1)
+        self.assertEqual(receipt["request_id"], subject.BOOTSTRAP_ID)
+        self.assertIsNone(self.reserve())
+
+    def test_bootstrap_requires_exact_request_and_expires_after_december(self):
+        for field, value in [("owner_id", -1), ("album_id", 1), ("period", "2027-01"), ("request_budget", 2), ("request_budget", True), ("enabled", False), ("id", "unexpected")]:
+            with self.subTest(field=field, value=value):
+                self.request.write_text(json.dumps(dict(self.request_data, **{field: value})))
+                with self.assertRaises(subject.ConfigurationError):
+                    self.reserve()
+                self.assertFalse(self.receipts.exists())
+        self.request.write_text(json.dumps(self.request_data))
+        self.today.return_value = date(2027, 1, 7)
+        with self.assertRaises(subject.ConfigurationError):
+            self.reserve()
+        self.assertFalse(self.receipts.exists())
+
+    def test_ordinary_push_without_request_does_not_reserve_or_fetch(self):
+        self.request.unlink()
+        with patch.object(subject, "request_payload") as network:
+            self.assertIsNone(self.reserve())
+            network.assert_not_called()
+        self.assertFalse(self.receipts.exists())
+
+    def test_any_december_receipt_blocks_december_7_and_january_gets_new_slot(self):
+        path = self.reserve()
+        original = json.loads(path.read_text())
+        self.today.return_value = date(2026, 12, 7)
+        os.environ["GITHUB_EVENT_NAME"] = "schedule"
+        os.environ["GITHUB_RUN_ID"] = "123456790"
+        for state in ["reserved", "attempted", "succeeded", "failed", "malformed"]:
+            path.write_text("{broken" if state == "malformed" else json.dumps(dict(original, state=state)))
+            with self.subTest(state=state):
+                self.assertIsNone(self.reserve("schedule"))
+        self.today.return_value = date(2027, 1, 7)
+        january = self.reserve("schedule")
+        self.assertEqual(january.name, "2027-01.json")
+        self.assertEqual(json.loads(january.read_text())["trigger"], "schedule")
+        self.assertIsNone(self.reserve("schedule"))
+
+    def test_scheduled_start_date_still_applies_without_bootstrap(self):
+        os.environ["GITHUB_EVENT_NAME"] = "schedule"
+        os.environ["PHOTOS_START_DATE"] = "2026-01-01"
+        self.assertIsNone(self.reserve("schedule"))
+        self.today.return_value = date(2026, 12, 7)
+        os.environ["PHOTOS_START_DATE"] = "2027-01-01"
+        self.assertIsNone(self.reserve("schedule"))
+        self.assertFalse(self.receipts.exists())
+
+    def test_wrong_workflow_context_never_reserves_or_fetches(self):
+        cases = [
+            ("GITHUB_REF", "refs/heads/feature"), ("GITHUB_RUN_ATTEMPT", "2"),
+            ("GITHUB_RUN_ID", ""), ("GITHUB_EVENT_NAME", "pull_request"),
+            ("GITHUB_REPOSITORY", "example/fork"), ("GITHUB_ACTIONS", "false"),
+        ]
+        for field, value in cases:
+            with self.subTest(field=field), patch.dict(os.environ, {field: value}), patch.object(subject, "request_payload") as network:
+                with self.assertRaises(subject.ConfigurationError):
+                    self.reserve()
+                network.assert_not_called()
+        self.assertFalse(self.receipts.exists())
+
+    def test_uncommitted_receipt_and_rerun_cannot_call_api(self):
+        path, commit = self.prepare_committed_receipt()
+        for changes in [{"GITHUB_RUN_ATTEMPT": "2"}, {"GITHUB_RUN_ID": "123456790"}]:
+            with patch.dict(os.environ, changes), patch.object(subject, "request_payload") as network:
+                with self.assertRaises(subject.ConfigurationError):
+                    subject.main(self.live_args(path, commit))
+                network.assert_not_called()
+        # A local edit cannot impersonate the receipt already committed/pushed.
+        path.write_text(path.read_text() + "\n")
+        with patch.object(subject, "request_payload") as network:
+            with self.assertRaises(subject.ConfigurationError):
+                subject.main(self.live_args(path, commit))
+            network.assert_not_called()
+
+    def test_one_committed_bootstrap_fetches_once_then_rejects_reuse(self):
+        path, commit = self.prepare_committed_receipt()
+        with patch.object(subject, "request_payload", return_value=response([photo()], 1)) as network, patch.object(subject, "download_image", return_value=png_image()):
+            self.assertEqual(subject.main(self.live_args(path, commit)), 0)
+            network.assert_called_once_with(0, 100, response_archive=self.archive)
+            with self.assertRaises(subject.ConfigurationError):
+                subject.main(self.live_args(path, commit))
+            self.assertEqual(network.call_count, 1)
+        self.assertEqual(json.loads(path.read_text())["state"], "succeeded")
+        self.assertTrue(json.loads(self.destination.read_text())["photos"][0]["url"].startswith(subject.ASSET_BASE_URL))
+
+    def test_bad_schema_preserves_response_and_previous_feed_without_second_call(self):
+        path, commit = self.prepare_committed_receipt()
+        self.destination.parent.mkdir()
+        self.destination.write_text("previous gallery")
+        fake = Mock(status=200, headers={"Content-Type": "application/json"})
+        fake.read.return_value = b'{"status":"success","unexpected":"synthetic-test-secret"}'
+        fake.__enter__ = Mock(return_value=fake)
+        fake.__exit__ = Mock(return_value=False)
+        opener = Mock()
+        opener.open.return_value = fake
+        with patch.object(subject, "build_opener", return_value=opener), patch.dict(os.environ, {"RAPIDAPI_KEY": "synthetic-test-secret"}):
+            with self.assertRaises(subject.InvalidResponse):
+                subject.main(self.live_args(path, commit))
+            with self.assertRaises(subject.ConfigurationError):
+                subject.main(self.live_args(path, commit))
+        opener.open.assert_called_once()
+        self.assertEqual(json.loads(path.read_text())["state"], "failed")
+        self.assertEqual(self.destination.read_text(), "previous gallery")
+        self.assertNotIn("synthetic-test-secret", self.archive.read_text())
+        self.assertEqual(json.loads(self.archive.read_text())["body"]["unexpected"], "[redacted]")
+        self.assertIsNone(self.reserve())
+
+
+class SavedResponseTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.archive = self.root / "response.json"
+
+    def test_redaction_covers_nested_values_keys_and_response_metadata(self):
+        secret = "synthetic-test-secret"
+        body = json.dumps({secret: [f"prefix-{secret}-suffix"], "headers": {"X-RapidAPI-Key": "anything", "Authorization": "anything"}}).encode()
+        body = body.replace(b'"synthetic-test-secret":', b'"\\u0073ynthetic-test-secret":')
+        subject.archive_response(self.archive, body, 200, secret, secret)
+        saved = self.archive.read_text()
+        self.assertNotIn(secret, saved)
+        parsed = json.loads(saved)
+        self.assertEqual(parsed["body"]["[redacted]"], ["prefix-[redacted]-suffix"])
+        self.assertEqual(parsed["body"]["headers"]["X-RapidAPI-Key"], "[redacted]")
+        self.assertNotIn("request", parsed)
+
+    def test_invalid_json_and_http_error_are_archived_without_credentials(self):
+        for status, body in [(200, b"invalid-json synthetic-test-secret"), (429, b'{"error":"synthetic-test-secret"}')]:
+            fake = Mock(status=status, headers={"Content-Type": "application/json"})
+            fake.read.return_value = body
+            fake.__enter__ = Mock(return_value=fake)
+            fake.__exit__ = Mock(return_value=False)
+            opener = Mock()
+            if status == 200:
+                opener.open.return_value = fake
+            else:
+                opener.open.side_effect = HTTPError(subject.API_URL, status, "fixture", fake.headers, io.BytesIO(body))
+            with self.subTest(status=status), patch.object(subject, "build_opener", return_value=opener), patch.dict(os.environ, {"RAPIDAPI_KEY": "synthetic-test-secret"}):
+                with self.assertRaises((ValueError, HTTPError)):
+                    subject.request_payload(0, 100, self.archive)
+            opener.open.assert_called_once()
+            self.assertEqual(json.loads(self.archive.read_text())["http_status"], status)
+            self.assertNotIn("synthetic-test-secret", self.archive.read_text())
+            with self.assertRaises(subject.InvalidResponse):
+                subject.load_saved_response(self.archive)
+
+    def test_truncated_response_cannot_be_replayed(self):
+        with patch.object(subject, "MAX_RESPONSE_BYTES", 32):
+            subject.archive_response(self.archive, json.dumps(response([photo()], 1)).encode(), 200, "application/json", "")
+        self.assertTrue(json.loads(self.archive.read_text())["truncated"])
+        with self.assertRaises(subject.InvalidResponse):
+            subject.load_saved_response(self.archive)
+
+    def test_saved_response_replay_mirrors_images_without_api_or_credentials(self):
+        subject.archive_response(self.archive, json.dumps(response([photo()], 1)).encode(), 200, "application/json", "")
+        destination = self.root / "feed.json"
+        assets = self.root / "photos"
+        with patch.object(subject, "request_payload") as network, patch.object(subject, "download_image", return_value=png_image()) as images, patch.dict(os.environ, {}, clear=True), redirect_stdout(io.StringIO()):
+            self.assertEqual(subject.main(["--replay-response", str(self.archive), "--output", str(destination), "--mirror-dir", str(assets)]), 0)
+            network.assert_not_called()
+            self.assertEqual(images.call_count, 2)
+        self.assertEqual(len(json.loads(destination.read_text())["photos"]), 1)
 
 
 class RequestConstructionTests(unittest.TestCase):

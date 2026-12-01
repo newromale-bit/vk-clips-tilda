@@ -1,7 +1,7 @@
 """Build the Windows works feed from one explicitly selected public VK album.
 
-No live request is made unless a positive request budget is supplied.  Offline
-samples never read credentials and are suitable for CI and integration checks.
+Live fetching needs a committed monthly reservation and an explicit budget of
+one request. Offline samples never read credentials or use the network.
 """
 
 import argparse
@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 from datetime import date, datetime, timezone
@@ -16,6 +17,7 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+from zoneinfo import ZoneInfo
 
 
 ROOT = Path(__file__).resolve().parent
@@ -35,6 +37,14 @@ ASSET_BASE_URL = "https://raw.githubusercontent.com/newromale-bit/vk-clips-tilda
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_ALBUM_BYTES = 128 * 1024 * 1024
 MANAGED_ASSET_NAME = re.compile(r"[1-9][0-9]*-[0-9a-f]{64}\.(?:jpg|png|webp)\Z")
+BOOTSTRAP_PERIOD = "2026-12"
+BOOTSTRAP_ID = "windows-works-bootstrap-2026-12-01"
+DEFAULT_BOOTSTRAP_REQUEST = ROOT / "requests" / "windows-works-bootstrap-2026-12.json"
+DEFAULT_RECEIPT_DIRECTORY = ROOT / "receipts" / "windows-works"
+DEFAULT_RESPONSE_ARCHIVE = ROOT / "artifacts" / "windows-works-response.json"
+SENSITIVE_RESPONSE_FIELDS = {"x-rapidapi-key", "api-key", "authorization", "cookie", "set-cookie", "password", "access-token", "refresh-token", "access-key", "client-secret"}
+MAX_CONTROL_BYTES = 64 * 1024
+REPOSITORY = "newromale-bit/vk-clips-tilda"
 
 
 class InvalidResponse(ValueError):
@@ -192,7 +202,61 @@ def collect_photos(fetch_page, request_budget):
     raise IncompleteAlbum("Request budget reached before the album was complete")
 
 
-def request_payload(offset, count):
+def scrub_response_value(value, secret):
+    """Keep response structure while removing echoed credential material."""
+    if isinstance(value, dict):
+        return {
+            scrub_response_value(name, secret): "[redacted]" if str(name).lower().replace("_", "-") in SENSITIVE_RESPONSE_FIELDS else scrub_response_value(item, secret)
+            for name, item in value.items()
+        }
+    if isinstance(value, list):
+        return [scrub_response_value(item, secret) for item in value]
+    if isinstance(value, str) and secret:
+        return value.replace(secret, "[redacted]")
+    return value
+
+
+def archive_response(path, body, status, content_type, secret):
+    """Persist only the bounded response, never request headers or credentials."""
+    if path is None:
+        return
+    truncated = len(body) > MAX_RESPONSE_BYTES
+    text = body[:MAX_RESPONSE_BYTES].decode("utf-8", errors="replace")
+    if secret:
+        text = text.replace(secret, "[redacted]")
+    archive = {
+        "archive_version": 1,
+        "owner_id": OWNER_ID,
+        "album_id": ALBUM_ID,
+        "captured_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "http_status": status,
+        "content_type": scrub_response_value(str(content_type or "").split(";", 1)[0][:100], secret),
+        "truncated": truncated,
+    }
+    try:
+        archive["body"] = scrub_response_value(json.loads(text), secret)
+    except (ValueError, RecursionError):
+        archive["body_text"] = text
+    save_feed(path, archive)
+
+
+def load_saved_response(path):
+    payload = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    if isinstance(payload, dict) and "archive_version" in payload:
+        if (
+            payload.get("archive_version") != 1
+            or payload.get("owner_id") != OWNER_ID
+            or payload.get("album_id") != ALBUM_ID
+            or payload.get("http_status") != 200
+            or payload.get("truncated") is not False
+            or "body" not in payload
+        ):
+            raise InvalidResponse("Saved response cannot be replayed as a successful album")
+        return payload["body"]
+    return payload
+
+
+def request_payload(offset, count, response_archive=None):
     # The host, album and owner cannot be redirected by arguments or responses.
     key = os.environ.get("RAPIDAPI_KEY", "")
     if not key:
@@ -208,13 +272,19 @@ def request_payload(offset, count):
         "X-RapidAPI-Key": key,
         "Accept": "application/json",
     })
-    with build_opener(NoRedirect).open(request, timeout=45) as response:
-        if response.status != 200:
-            raise InvalidResponse("Unexpected HTTP status")
-        body = response.read(MAX_RESPONSE_BYTES + 1)
-        if len(body) > MAX_RESPONSE_BYTES:
-            raise InvalidResponse("API response exceeds size limit")
-        return json.loads(body)
+    try:
+        with build_opener(NoRedirect).open(request, timeout=45) as response:
+            body = response.read(MAX_RESPONSE_BYTES + 1)
+            archive_response(response_archive, body, response.status, response.headers.get("Content-Type"), key)
+            if response.status != 200:
+                raise InvalidResponse("Unexpected HTTP status")
+            if len(body) > MAX_RESPONSE_BYTES:
+                raise InvalidResponse("API response exceeds size limit")
+            return scrub_response_value(json.loads(body), key)
+    except HTTPError as exc:
+        body = exc.read(MAX_RESPONSE_BYTES + 1)
+        archive_response(response_archive, body, exc.code, (exc.headers or {}).get("Content-Type"), key)
+        raise
 
 
 def image_extension(content):
@@ -399,35 +469,227 @@ def update_feed(fetch_page, request_budget, destination, *, cache_images=False, 
     return len(photos)
 
 
-def today_utc():
-    return datetime.now(timezone.utc).date()
+def today_local():
+    return datetime.now(ZoneInfo("Asia/Irkutsk")).date()
+
+
+def timestamp_utc():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def scheduled_start_date():
+    return max(EARLIEST_LIVE_DATE, date.fromisoformat(os.environ.get("PHOTOS_START_DATE", EARLIEST_LIVE_DATE.isoformat())))
+
+
+def workflow_run(trigger):
+    """A reservation belongs to one first-attempt main workflow run."""
+    run_id = os.environ.get("GITHUB_RUN_ID", "")
+    event = {"bootstrap": "push", "schedule": "schedule"}.get(trigger)
+    if (
+        event is None
+        or os.environ.get("GITHUB_ACTIONS") != "true"
+        or os.environ.get("GITHUB_REPOSITORY") != REPOSITORY
+        or os.environ.get("GITHUB_REF") != "refs/heads/main"
+        or os.environ.get("GITHUB_EVENT_NAME") != event
+        or os.environ.get("GITHUB_RUN_ATTEMPT") != "1"
+        or re.fullmatch(r"[1-9][0-9]{0,29}", run_id) is None
+    ):
+        raise ConfigurationError("A first-attempt main workflow run is required")
+    return run_id
+
+
+def read_control_file(path):
+    path = Path(path)
+    if path.is_symlink() or path.stat().st_size > MAX_CONTROL_BYTES:
+        raise ConfigurationError("Invalid control file")
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise ConfigurationError("Invalid control file")
+    return value
+
+
+def reserve_attempt(trigger, request_path=DEFAULT_BOOTSTRAP_REQUEST, receipt_directory=DEFAULT_RECEIPT_DIRECTORY):
+    """Consume this month's slot before any network can run.
+
+    The workflow must commit and successfully push this file before invoking
+    the live command. An existing receipt of any kind always blocks a second
+    attempt, including a failed, interrupted or malformed reservation.
+    """
+    trigger = "bootstrap" if trigger == "push" else trigger
+    run_id = workflow_run(trigger)
+    today = today_local()
+    period = today.strftime("%Y-%m")
+    receipt_path = Path(receipt_directory) / f"{period}.json"
+    if receipt_path.exists() or receipt_path.is_symlink():
+        print("The monthly photo slot is already reserved. No API request was made.")
+        return None
+
+    if trigger == "bootstrap":
+        if not Path(request_path).exists():
+            print("No bootstrap request is present. No API request was made.")
+            return None
+        expected = {
+            "version": 1,
+            "id": BOOTSTRAP_ID,
+            "owner_id": OWNER_ID,
+            "album_id": ALBUM_ID,
+            "period": BOOTSTRAP_PERIOD,
+            "request_budget": 1,
+            "enabled": True,
+        }
+        request = read_control_file(request_path)
+        if period != BOOTSTRAP_PERIOD or request != expected or any(type(request.get(key)) is not type(value) for key, value in expected.items()):
+            raise ConfigurationError("The one-time bootstrap request is invalid or expired")
+    elif today < scheduled_start_date():
+        print("Scheduled photo updates have not started. No API request was made.")
+        return None
+
+    receipt = {
+        "version": 1,
+        "owner_id": OWNER_ID,
+        "album_id": ALBUM_ID,
+        "period": period,
+        "trigger": trigger,
+        "state": "reserved",
+        "request_budget": 1,
+        "run_id": run_id,
+        "reserved_at": timestamp_utc(),
+    }
+    if trigger == "bootstrap":
+        receipt["request_id"] = BOOTSTRAP_ID
+    receipt_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with receipt_path.open("x", encoding="utf-8") as destination:
+            json.dump(receipt, destination, ensure_ascii=False, indent=2)
+            destination.write("\n")
+            destination.flush()
+            os.fsync(destination.fileno())
+    except FileExistsError:
+        print("The monthly photo slot was reserved concurrently. No API request was made.")
+        return None
+    return receipt_path
+
+
+def committed_receipt(path, commit):
+    """Require the exact reservation in HEAD; workflow pushes HEAD first."""
+    path = Path(path).resolve()
+    if not isinstance(commit, str) or re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", commit) is None:
+        raise ConfigurationError("The pushed reservation commit is required")
+    try:
+        relative = path.relative_to(ROOT.resolve()).as_posix()
+    except ValueError as exc:
+        raise ConfigurationError("Receipt is outside the repository") from exc
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, check=False)
+    recorded = subprocess.run(["git", "show", f"{commit}:{relative}"], cwd=ROOT, capture_output=True, check=False)
+    if head.returncode or recorded.returncode or head.stdout.decode("ascii", errors="replace").strip() != commit or recorded.stdout != path.read_bytes():
+        raise ConfigurationError("The reservation must be committed without local changes")
+
+
+def validate_live_receipt(path, commit):
+    if path is None:
+        raise ConfigurationError("A monthly reservation is required")
+    path = Path(path)
+    receipt = read_control_file(path)
+    period = today_local().strftime("%Y-%m")
+    expected_path = ROOT / "receipts" / "windows-works" / f"{period}.json"
+    trigger = receipt.get("trigger")
+    run_id = workflow_run(trigger)
+    if (
+        path.resolve() != expected_path.resolve()
+        or type(receipt.get("version")) is not int or receipt["version"] != 1
+        or type(receipt.get("owner_id")) is not int or receipt["owner_id"] != OWNER_ID
+        or type(receipt.get("album_id")) is not int or receipt["album_id"] != ALBUM_ID
+        or type(receipt.get("request_budget")) is not int or receipt["request_budget"] != 1
+        or receipt.get("period") != period
+        or receipt.get("state") != "reserved"
+        or receipt.get("run_id") != run_id
+    ):
+        raise ConfigurationError("The monthly reservation does not match this run")
+    if trigger == "bootstrap":
+        if period != BOOTSTRAP_PERIOD or receipt.get("request_id") != BOOTSTRAP_ID:
+            raise ConfigurationError("The bootstrap reservation has expired")
+    elif today_local() < scheduled_start_date():
+        raise ConfigurationError("Scheduled photo updates have not started")
+    committed_receipt(path, commit)
+    return receipt
+
+
+def live_update(args):
+    if args.request_budget != 1:
+        raise ConfigurationError("Live fetching requires an explicit budget of exactly one request")
+    receipt = validate_live_receipt(args.receipt, args.receipt_commit)
+    # Confirm that a response can be retained before spending the request.
+    # A transport failure may leave this empty response envelope in the artifact.
+    save_feed(args.response_archive, {
+        "archive_version": 1, "owner_id": OWNER_ID, "album_id": ALBUM_ID,
+        "captured_at": None, "http_status": None, "truncated": False, "body": None,
+    })
+    receipt.update(state="attempted", attempted_at=timestamp_utc())
+    save_feed(args.receipt, receipt)
+    try:
+        count = update_feed(
+            lambda offset, size: request_payload(offset, size, response_archive=args.response_archive),
+            1, args.output, cache_images=True, asset_directory=args.asset_directory,
+        )
+    except BaseException:
+        receipt.update(state="failed", finished_at=timestamp_utc())
+        # The already-pushed reserved receipt remains authoritative even if
+        # disk failure prevents writing the more specific final state.
+        try:
+            save_feed(args.receipt, receipt)
+        except OSError:
+            pass
+        raise
+    receipt.update(state="succeeded", photo_count=count, finished_at=timestamp_utc())
+    save_feed(args.receipt, receipt)
+    print(f"Selected works album: {count} photos saved.")
+    return 0
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--sample", type=Path, action="append", help="Saved API response; repeat for subsequent pages. No network or credentials.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--sample", type=Path, action="append", help="Saved API response; repeat for subsequent pages. No network or credentials.")
+    mode.add_argument("--replay-response", type=Path, help="Rebuild and mirror a saved successful response. Uses image CDN only, never RapidAPI.")
+    mode.add_argument("--reserve-attempt", choices=("push", "schedule"), help="Reserve the monthly slot without network. Commit and push the receipt before live fetching.")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
-    parser.add_argument("--mirror-dir", "--asset-dir", dest="asset_directory", type=Path, default=DEFAULT_ASSET_DIRECTORY, help="Directory for stable cached images. Used only for live updates.")
-    parser.add_argument("--request-budget", type=int, default=0, help="Explicit maximum live API calls, 1–5. Default 0 disables live fetching.")
+    parser.add_argument("--mirror-dir", "--asset-dir", dest="asset_directory", type=Path, default=DEFAULT_ASSET_DIRECTORY, help="Directory for stable cached images. Used for live updates and response replay.")
+    parser.add_argument("--request-budget", type=int, default=0, help="Exactly 1 for an authorized live request. Default 0 disables RapidAPI.")
+    parser.add_argument("--bootstrap-request", type=Path, default=DEFAULT_BOOTSTRAP_REQUEST)
+    parser.add_argument("--receipt-dir", type=Path, default=DEFAULT_RECEIPT_DIRECTORY)
+    parser.add_argument("--receipt", type=Path, help="The monthly reservation that the workflow already committed and pushed.")
+    parser.add_argument("--receipt-commit", help="Commit hash emitted only after the reservation push succeeds.")
+    parser.add_argument("--response-archive", type=Path, default=DEFAULT_RESPONSE_ARCHIVE)
     args = parser.parse_args(argv)
 
     if args.sample:
         if len(args.sample) > MAX_REQUEST_BUDGET:
             raise ConfigurationError("Too many sample pages")
-        samples = [json.loads(path.read_text(encoding="utf-8-sig")) for path in args.sample]
+        samples = [load_saved_response(path) for path in args.sample]
         count = update_feed(lambda offset, size: samples[offset // size], len(samples), args.output)
         print(f"Offline sample: {count} photos. No API request was made.")
         return 0
 
-    if not 1 <= args.request_budget <= MAX_REQUEST_BUDGET:
-        raise ConfigurationError("Live fetching is disabled without an explicit request budget")
-    start_date = max(EARLIEST_LIVE_DATE, date.fromisoformat(os.environ.get("PHOTOS_START_DATE", EARLIEST_LIVE_DATE.isoformat())))
-    if today_utc() < start_date:
-        print(f"Photo updates start on {start_date.isoformat()}. No API request was made.")
+    if args.replay_response:
+        payload = load_saved_response(args.replay_response)
+        count = update_feed(lambda *_: payload, 1, args.output, cache_images=True, asset_directory=args.asset_directory)
+        print(f"Saved response replayed: {count} photos. No API request was made.")
         return 0
-    count = update_feed(request_payload, args.request_budget, args.output, cache_images=True, asset_directory=args.asset_directory)
-    print(f"Selected works album: {count} photos saved.")
-    return 0
+
+    if args.reserve_attempt:
+        path = reserve_attempt(args.reserve_attempt, args.bootstrap_request, args.receipt_dir)
+        output_path = os.environ.get("GITHUB_OUTPUT")
+        if output_path:
+            with open(output_path, "a", encoding="utf-8") as output:
+                output.write(f"reserved={'true' if path else 'false'}\n")
+                if path:
+                    # Paths are fixed by the repository workflow and contain
+                    # no untrusted provider data or credential material.
+                    relative = path.resolve().relative_to(ROOT.resolve()).as_posix()
+                    output.write(f"receipt_path={relative}\nperiod={path.stem}\n")
+        return 0
+
+    return live_update(args)
 
 
 if __name__ == "__main__":
