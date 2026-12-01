@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "owner_id": -54267287,
+  "album_id": 311340645,
+  "period": "2026-12",
+  "trigger": "bootstrap",
+  "state": "reserved",
+  "request_budget": 1,
+  "run_id": "46609731411",
+  "reserved_at": "2026-12-01T08:44:47Z",
+  "request_id": "windows-works-bootstrap-2026-12-01"
+}
