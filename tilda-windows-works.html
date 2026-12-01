@@ -109,7 +109,13 @@
 <script>
 (function () {
   'use strict';
-  var section = document.getElementById('ob-work-teaser');
+  var currentScript = document.currentScript;
+  var currentRecord = currentScript && currentScript.closest('.r');
+  var section = currentRecord ? currentRecord.querySelector('#ob-work-teaser') : document.getElementById('ob-work-teaser');
+  if (section && document.getElementById('ob-work-teaser') !== section) {
+    currentRecord.remove();
+    return;
+  }
   if (!section || section.dataset.obWorksReady === '1') return;
   section.dataset.obWorksReady = '1';
 
