@@ -1,0 +1,73 @@
+name: Prepare and update Windows works album
+
+on:
+  push:
+    paths:
+      - 'update_photos.py'
+      - 'tests/test_update_photos.py'
+      - '.github/workflows/photos.yml'
+  pull_request:
+    paths:
+      - 'update_photos.py'
+      - 'tests/test_update_photos.py'
+      - '.github/workflows/photos.yml'
+  workflow_dispatch:
+    inputs:
+      run_live:
+        description: 'Fetch the selected VK album using the existing RapidAPI allowance'
+        required: true
+        type: boolean
+        default: false
+      request_budget:
+        description: 'Maximum API requests for this run; no retries (1–5)'
+        required: true
+        type: choice
+        default: '1'
+        options: ['1', '2', '3', '4', '5']
+
+# No schedule is enabled: the existing five monthly requests are allocated
+# to clips. Agree on an album allocation before adding a scheduled trigger.
+permissions:
+  contents: read
+
+concurrency:
+  group: vk-photos-windows-works
+  cancel-in-progress: false
+
+env:
+  PHOTOS_START_DATE: '2026-12-07'
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate with offline fixtures only
+        run: |
+          python3 -m py_compile update_photos.py
+          python3 -m unittest discover -s tests -p 'test_update_photos.py' -v
+
+  update:
+    needs: validate
+    if: github.event_name == 'workflow_dispatch' && inputs.run_live && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update only the selected works album
+        env:
+          RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY || secrets.RAPIDAPI__KEY }}
+          REQUEST_BUDGET: ${{ inputs.request_budget }}
+        run: python3 update_photos.py --request-budget "$REQUEST_BUDGET"
+      - name: Commit only the photo feed
+        run: |
+          if [ ! -f feeds/windows-works.json ]; then exit 0; fi
+          git add feeds/windows-works.json
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Update selected Windows works photo album"
+          git push
